@@ -137,7 +137,7 @@ export function SettingsView({ settings, health, onSaved }: { settings: Settings
       <section>
         <h2>Sharing</h2>
         <div className="field-row column">
-          <span>Discord webhooks<small>One per channel or server. When you share, you pick which one. In Discord: Channel settings → Integrations → Webhooks → New webhook → Copy URL.</small></span>
+          <span>Discord webhooks<small>One per channel or server. When you share, you pick which one. To get one in Discord: right-click the channel, go to Integrations, click Create Webhook, then Copy Webhook URL and paste it here.</small></span>
           {s.discordWebhooks.map((w, i) => (
             <div className="row" key={i}>
               <input className="field hook-name" placeholder={`Webhook ${i + 1}`} value={w.name} aria-label="Name"
