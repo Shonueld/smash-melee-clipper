@@ -102,10 +102,10 @@ export default function App() {
                   : status?.watching
                     ? <span className="listen-keys" title="Hold one of these on your controller to save a clip">
                         {([[settings?.timedEnabled !== false, settings?.comboButtons ?? 0, "Timed clip"],
-                          [!!settings?.comboClipEnabled, settings?.comboClipButtons ?? 0, "Combo clip"],
-                          [!!settings?.conversionClipEnabled, settings?.conversionClipButtons ?? 0, "Conversion clip"]] as [boolean, number, string][])
+                          [!!settings?.comboClipEnabled, settings?.comboClipButtons ?? 0, "Combo clip", !!settings?.comboClipAuto],
+                          [!!settings?.conversionClipEnabled, settings?.conversionClipButtons ?? 0, "Conversion clip", !!settings?.conversionClipAuto]] as [boolean, number, string, boolean?][])
                           .filter(([e]) => e)
-                          .map(([, m, t]) => <span key={t} className="listen-key"><span className="listen-key-label">{t}</span><Combo mask={m} /></span>)}
+                          .map(([, m, t, auto]) => <span key={t} className="listen-key"><span className="listen-key-label">{t}</span>{auto ? <span className="auto-tag">Auto</span> : <Combo mask={m} />}</span>)}
                       </span>
                     : status?.error ?? "Check your replay folder"}
               </div>

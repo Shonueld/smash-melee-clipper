@@ -49,15 +49,19 @@ pub struct Settings {
     pub timed_enabled: bool,
     /// Combo clip button: clips the combo or string you just landed.
     pub combo_clip_enabled: bool,
+    /// Instead of a button: clip every combo that passes the filters.
+    pub combo_clip_auto: bool,
     pub combo_clip_buttons: u16,
     pub combo_clip_hold: u32,
-    /// Which combos count, like Project Clippi's combo filters.
+    /// Which combos count.
     pub combo_filter: crate::combo::ComboFilter,
     /// Conversion clip button: clips the whole punish you just landed.
     pub conversion_clip_enabled: bool,
+    /// Instead of a button: clip every conversion that passes the filters.
+    pub conversion_clip_auto: bool,
     pub conversion_clip_buttons: u16,
     pub conversion_clip_hold: u32,
-    /// Which conversions count (same filters as combos).
+    /// Which conversions count.
     pub conversion_filter: crate::combo::ComboFilter,
     /// New clips start with the game music removed.
     pub remove_music_default: bool,
@@ -87,7 +91,12 @@ pub struct Settings {
     pub disable_screen_shake: bool,
 
     // Sharing
+    /// Old single webhook (before v9); moved into discord_webhooks.
     pub discord_webhook: String,
+    /// Named webhooks; sharing asks which one.
+    pub discord_webhooks: Vec<Webhook>,
+    /// Shown as "(From: name)" on Discord posts. Empty: your Slippi name.
+    pub share_name: String,
 
     // App
     /// The first-run setup was finished (or skipped).
@@ -121,7 +130,7 @@ impl Default for Settings {
             suggest_highlights: true,
             tour_done: false,
             combo_buttons: buttons::DPAD_DOWN,
-            hold_frames: 20,
+            hold_frames: 1,
             seconds_before: 20.0,
             seconds_after: 2.0,
             remove_music_default: false,
@@ -129,15 +138,15 @@ impl Default for Settings {
             timed_enabled: true,
             combo_clip_enabled: false,
             combo_clip_buttons: buttons::DPAD_LEFT,
-            combo_clip_hold: 20,
+            combo_clip_hold: 1,
             combo_filter: Default::default(),
             conversion_clip_enabled: false,
             conversion_clip_buttons: buttons::DPAD_RIGHT,
-            conversion_clip_hold: 20,
+            conversion_clip_hold: 1,
             conversion_filter: Default::default(),
             my_connect_code: String::new(),
             end_of_game_grace: true,
-            notify_on_clip: true,
+            notify_on_clip: false,
             sound_on_clip: true,
             start_minimized: false,
             auto_render: true,
@@ -151,6 +160,10 @@ impl Default for Settings {
             show_player_names: false,
             disable_screen_shake: false,
             discord_webhook: String::new(),
+            discord_webhooks: Vec::new(),
+            share_name: String::new(),
+            combo_clip_auto: false,
+            conversion_clip_auto: false,
         }
     }
 }
@@ -191,7 +204,7 @@ pub fn config_file(app_data: &Path) -> PathBuf {
     app_data.join("settings.json")
 }
 
-const CURRENT_VERSION: u32 = 8;
+const CURRENT_VERSION: u32 = 9;
 
 pub fn load(app_data: &Path) -> Settings {
     let mut s: Settings = std::fs::read_to_string(config_file(app_data))
@@ -241,8 +254,38 @@ pub fn load(app_data: &Path) -> Settings {
         // v8: highlight suggestions are on for everyone.
         s.suggest_highlights = true;
     }
+    if s.settings_version < 9 {
+        // v9: notifications off and a one-frame hold by default; named webhooks.
+        s.notify_on_clip = false;
+        for h in [&mut s.hold_frames, &mut s.combo_clip_hold, &mut s.conversion_clip_hold] {
+            if *h == 20 {
+                *h = 1;
+            }
+        }
+        if !s.discord_webhook.trim().is_empty() && s.discord_webhooks.is_empty() {
+            s.discord_webhooks.push(Webhook { name: "Discord".into(), url: s.discord_webhook.trim().into() });
+            s.discord_webhook.clear();
+        }
+        // Who did it now comes from your connect codes, not per-filter ports or names.
+        for f in [&mut s.combo_filter, &mut s.conversion_filter] {
+            f.port_filter = vec![1, 2, 3, 4];
+            f.name_tags.clear();
+        }
+    }
     s.settings_version = CURRENT_VERSION;
     s
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Webhook {
+    pub name: String,
+    pub url: String,
+}
+
+/// The connect codes in `my_connect_code` (comma separated, for alt accounts).
+pub fn codes(list: &str) -> Vec<String> {
+    list.split([',', ' ', ';']).map(|c| c.trim().to_uppercase().replace('＃', "#")).filter(|c| !c.is_empty()).collect()
 }
 
 /// Paths found on this PC, for the first-run setup.

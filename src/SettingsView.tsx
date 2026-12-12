@@ -34,7 +34,8 @@ export function SettingsView({ settings, health, onSaved }: { settings: Settings
   const [checking, setChecking] = useState(false);
   const [checkNote, setCheckNote] = useState("");
   const [found, setFound] = useState<Update | null>(null);
-  useEffect(() => { api.version().then(setVersion); }, []);
+  const [myName, setMyName] = useState("");
+  useEffect(() => { api.version().then(setVersion); api.myName().then(setMyName).catch(() => {}); }, []);
   return (
     <div className="page settings">
       <div className="page-head">
@@ -49,7 +50,7 @@ export function SettingsView({ settings, health, onSaved }: { settings: Settings
 
       <SettingsTabs s={s} tab={tab} setTab={setTab} />
 
-      {tab !== "general" ? <ClipButtonSettings s={s} set={set} tab={tab} /> : <>
+      {tab !== "general" ? <ClipButtonSettings s={s} set={set} setMany={(p) => setS({ ...s, ...p })} tab={tab} /> : <>
       <SharedClipSettings s={s} set={set} />
 
       <section>
@@ -135,9 +136,26 @@ export function SettingsView({ settings, health, onSaved }: { settings: Settings
 
       <section>
         <h2>Sharing</h2>
+        <div className="field-row column">
+          <span>Discord webhooks<small>One per channel or server. When you share, you pick which one. In Discord: Channel settings → Integrations → Webhooks → New webhook → Copy URL.</small></span>
+          {s.discordWebhooks.map((w, i) => (
+            <div className="row" key={i}>
+              <input className="field hook-name" placeholder={`Webhook ${i + 1}`} value={w.name} aria-label="Name"
+                onChange={(e) => set("discordWebhooks", s.discordWebhooks.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} />
+              <input className="field grow" type="password" placeholder="https://discord.com/api/webhooks/…" value={w.url} aria-label="Webhook URL"
+                onChange={(e) => set("discordWebhooks", s.discordWebhooks.map((x, j) => (j === i ? { ...x, url: e.target.value.trim() } : x)))} />
+              <button className="btn ghost icon-btn" aria-label="Remove webhook" onClick={() => set("discordWebhooks", s.discordWebhooks.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>
+            </div>
+          ))}
+          <div className="row">
+            <button className="btn small" onClick={() => set("discordWebhooks", [...s.discordWebhooks, { name: s.discordWebhooks.length ? "" : "My server", url: "" }])}>
+              <Icon name="plus" size={14} /> Add webhook
+            </button>
+          </div>
+        </div>
         <label className="field-row">
-          <span>Discord webhook<small>In Discord: Channel settings → Integrations → Webhooks → New webhook → Copy URL.</small></span>
-          <input className="field" type="password" placeholder="https://discord.com/api/webhooks/…" value={s.discordWebhook} onChange={(e) => set("discordWebhook", e.target.value.trim())} />
+          <span>Your name on posts<small>Added to the end of each Discord post as "(From: name)". Leave empty to use your Slippi name.</small></span>
+          <input className="field" placeholder={myName || "Your name"} value={s.shareName} onChange={(e) => set("shareName", e.target.value)} />
         </label>
       </section>
 

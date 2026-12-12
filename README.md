@@ -35,9 +35,10 @@ then **Run anyway**. The installer isn't code-signed yet.
   able to act.
 
 Combo and conversion clips start a second before the first hit. Both have
-all of Project Clippi's filters (minimum damage, must kill, character, move
-sequence, no chain grabs, no wobbles and so on), and by default everything
-counts.
+filters (minimum moves and damage, must kill, your character, move sequence,
+no chain grabs, no wobbles and so on), and by default everything counts. Set
+either one to **Auto** instead of a button and every combo or conversion that
+passes your filters is clipped when the game ends.
 
 **Game-ending combo?** Slippi stops writing the replay at GAME!, so hold your
 button during the next game's countdown and you get the end of the last game.

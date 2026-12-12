@@ -85,6 +85,8 @@ pub enum ClipSource {
     GameEnd,
     /// Made from the app.
     Manual,
+    /// Found by auto mode.
+    Auto,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

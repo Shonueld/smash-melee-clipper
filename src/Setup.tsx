@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { api, Health, Job, Settings } from "./api";
-import { ButtonPicker } from "./ClipSettings";
+import { ButtonPicker, CodesInput } from "./ClipSettings";
 import { Combo, errText, Icon, useToast } from "./ui";
 
 type Step = "slippi" | "ffmpeg" | "controller" | "test";
@@ -112,10 +112,10 @@ export function Setup({ settings, job, watching, onDone }: { settings: Settings;
             <h1>Your clip button</h1>
             <p className="muted">Hold these buttons together during a game to save the last {s.secondsBefore} seconds. Pick something you won't press by accident. Combo and conversion buttons can be added later in Settings.</p>
             <ButtonPicker mask={s.comboButtons} onChange={(m) => set("comboButtons", m)} />
-            <label className="setup-field">
-              <span>Your connect code <small className="muted">so only your controller makes clips</small></span>
-              <input className="field" placeholder="ABCD#123" value={s.myConnectCode} onChange={(e) => set("myConnectCode", e.target.value.toUpperCase())} />
-            </label>
+            <div className="setup-field">
+              <span>Your connect codes <small className="muted">so only your controller makes clips. Add alt accounts too.</small></span>
+              <CodesInput value={s.myConnectCode} onChange={(v) => set("myConnectCode", v)} />
+            </div>
           </>
         )}
 

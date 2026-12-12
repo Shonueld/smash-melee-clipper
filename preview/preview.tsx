@@ -20,15 +20,15 @@ const clips = [
   mk(5, games[3], "Knee of justice", 11000, { source: "manual", favorite: true }),
 ];
 const sugg = [
-  { id: "s1", title: "Fox vs Marth, 5-hit punish, 53%, kill", game: games[0], startFrame: 10431, endFrame: 10979, highlight: { kind: "conversion", attacker: 0, victim: 1, moves: 5, damage: 53, didKill: true, startFrame: 10491, endFrame: 10934, peakFrame: 10847 } },
+  { id: "s1", title: "Fox vs Marth, 5-hit punish, 53%, kill", game: games[0], startFrame: 1431, endFrame: 1979, highlight: { kind: "conversion", attacker: 0, victim: 1, moves: 5, damage: 53, didKill: true, startFrame: 10491, endFrame: 10934, peakFrame: 10847 } },
   { id: "s2", title: "Fox vs Jigglypuff, 7-hit punish, 63%", game: games[1], startFrame: 2168, endFrame: 2768, highlight: { kind: "conversion", attacker: 0, victim: 1, moves: 7, damage: 63, didKill: false, startFrame: 2228, endFrame: 2753, peakFrame: 2559 } },
 ];
 const settings = {
   replayDir: "C:\\Users\\you\\Documents\\Slippi", dolphinPath: "C:\\Users\\you\\AppData\\Roaming\\Slippi Launcher\\playback\\Slippi Dolphin.exe",
   isoPath: "C:\\Games\\Melee.iso", ffmpegPath: "", libraryDir: "C:\\Users\\you\\Documents\\Melee Clipper",
-  comboButtons: 0x0070, holdFrames: 20, secondsBefore: 15, secondsAfter: 2, myConnectCode: "ME#123", endOfGameGrace: true,
-  notifyOnClip: true, soundOnClip: true, startMinimized: false, videoBackend: "D3D", resolution: "1080p",
-  widescreen: false, hideHud: false, showPlayerNames: false, disableScreenShake: false, discordWebhook: "", setupDone: new URLSearchParams(location.search).get("setup") == null, checkUpdates: true, skippedUpdate: "", suggestHighlights: true, tourDone: new URLSearchParams(location.search).get("tour") == null,
+  comboButtons: 0x0070, holdFrames: 1, secondsBefore: 15, secondsAfter: 2, myConnectCode: "ME#123, ALT#456", endOfGameGrace: true,
+  notifyOnClip: false, soundOnClip: true, startMinimized: false, videoBackend: "D3D", resolution: "1080p",
+  widescreen: false, hideHud: false, showPlayerNames: false, disableScreenShake: false, discordWebhook: "", discordWebhooks: [{ name: "Friends", url: "https://discord.com/api/webhooks/1/a" }, { name: "Netplay club", url: "https://discord.com/api/webhooks/2/b" }], shareName: "", comboClipAuto: false, conversionClipAuto: true, setupDone: new URLSearchParams(location.search).get("setup") == null, checkUpdates: true, skippedUpdate: "", suggestHighlights: true, tourDone: new URLSearchParams(location.search).get("tour") == null,
   quality: "high", removeMusicDefault: false, clipMode: "fixed", timedEnabled: true, comboClipEnabled: true,
   comboClipButtons: 0x0071, comboClipHold: 20,
   comboFilter: { portFilter: [1,2,3,4], nameTags: [], fuzzyNameTags: true, characterFilter: [], minComboLength: 1,
@@ -66,7 +66,8 @@ mockIPC((cmd, args: any) => {
     case "detect_paths": return { replayDir: settings.replayDir, dolphinPath: settings.dolphinPath, isoPath: null };
     case "check_update": return new URLSearchParams(location.search).get("update") != null ? { version: "0.7.1", notes: "- Faster combo detection\n- Fixed the Games tab scroll", url: "", size: 0, sha256: null, page: "" } : null;
     case "pending_crash": return new URLSearchParams(location.search).get("crash") != null ? { path: "x", text: "Melee Clipper 0.7.0\nOS: windows\nAt: src/watcher.rs:212\n\nindex out of bounds", log: "" } : null;
-    case "app_version": return "0.7.0";
+    case "app_version": return "0.9.0";
+    case "my_name": return "Shon";
     case "log_file": return "C:/x.log";
     case "health": return { replayDir: true, dolphin: true, iso: true, ffmpeg: null };
     case "get_library": return { clips, recentGames: games, suggestions: sugg };

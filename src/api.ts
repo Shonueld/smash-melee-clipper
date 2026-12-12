@@ -19,7 +19,7 @@ export interface GameSummary {
   playedAt: string;
 }
 
-export type ClipSource = "combo" | "gameEnd" | "manual";
+export type ClipSource = "combo" | "gameEnd" | "manual" | "auto";
 
 export interface Clip {
   id: string;
@@ -101,10 +101,12 @@ export interface Settings {
   clipMode: string;
   timedEnabled: boolean;
   comboClipEnabled: boolean;
+  comboClipAuto: boolean;
   comboClipButtons: number;
   comboClipHold: number;
   comboFilter: ComboFilter;
   conversionClipEnabled: boolean;
+  conversionClipAuto: boolean;
   conversionClipButtons: number;
   conversionClipHold: number;
   conversionFilter: ComboFilter;
@@ -125,11 +127,18 @@ export interface Settings {
   showPlayerNames: boolean;
   disableScreenShake: boolean;
   discordWebhook: string;
+  discordWebhooks: Webhook[];
+  shareName: string;
   setupDone: boolean;
   checkUpdates: boolean;
   skippedUpdate: string;
   suggestHighlights: boolean;
   tourDone: boolean;
+}
+
+export interface Webhook {
+  name: string;
+  url: string;
 }
 
 export interface Update {
@@ -153,7 +162,7 @@ export interface CrashReport {
   log: string;
 }
 
-/** Project Clippi's combo filters. */
+/** Which combos or conversions count. */
 export interface ComboFilter {
   portFilter: number[];
   nameTags: string[];
@@ -264,7 +273,8 @@ export const api = {
   comboVideo: (ids: string[], title: string) => invoke<string>("make_combo_video", { ids, title }),
   comboVideos: () => invoke<VideoFile[]>("list_combo_videos"),
   deleteVideo: (path: string) => invoke<void>("delete_video", { path }),
-  shareDiscord: (path: string, message: string) => invoke<void>("share_discord", { path, message }),
+  shareDiscord: (path: string, message: string, webhook: number) => invoke<void>("share_discord", { path, message, webhook }),
+  myName: () => invoke<string>("my_name"),
   copyVideo: (path: string) => invoke<void>("copy_video", { path }),
   keepSuggestion: (id: string) => invoke<Clip>("keep_suggestion", { id }),
   dismissSuggestion: (id: string) => invoke<void>("dismiss_suggestion", { id }),
@@ -290,11 +300,16 @@ export const fileUrl = (p: string) => convertFileSrc(p);
 export const FPS = 60;
 export const FIRST_FRAME = -123;
 
+/** The connect codes in the settings field (comma separated, for alt accounts). */
+export function codes(list: string | undefined): string[] {
+  return (list ?? "").split(/[,;\s]+/).map((c) => c.trim().toUpperCase()).filter(Boolean);
+}
+
 /** The user's own players in a game, found by connect code (all players if none match). */
 export function myPlayers(players: PlayerSummary[], code: string | undefined): PlayerSummary[] {
-  const c = (code ?? "").trim().toUpperCase();
-  if (!c) return players;
-  const mine = players.filter((p) => p.code.toUpperCase() === c);
+  const cs = codes(code);
+  if (!cs.length) return players;
+  const mine = players.filter((p) => cs.includes(p.code.toUpperCase()));
   return mine.length ? mine : players;
 }
 

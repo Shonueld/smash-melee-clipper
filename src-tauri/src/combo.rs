@@ -87,13 +87,15 @@ impl ComboDetector {
 pub fn listening_ports(r: &SlpReader, code: &str) -> [bool; 4] {
     let mut ports = [false; 4];
     let Some(start) = &r.start else { return ports };
-    let code = code.trim().to_uppercase().replace('＃', "#");
-    if !code.is_empty() {
+    let codes = crate::settings::codes(code);
+    if !codes.is_empty() {
         for p in &start.players {
-            if p.connect_code.to_uppercase() == code {
+            if codes.contains(&p.connect_code.to_uppercase()) {
                 ports[(p.port - 1) as usize] = true;
-                return ports;
             }
+        }
+        if ports.iter().any(|&x| x) {
+            return ports;
         }
     }
     for p in &start.players {
@@ -334,7 +336,7 @@ pub struct ComboFilter {
     pub character_filter: Vec<u8>,
     pub min_combo_length: u32,
     pub min_combo_percent: f32,
-    /// Per-character minimum percent (by the attacker's character), overriding the one above.
+    /// Minimum percent while playing a given character (the attacker's), overriding the one above.
     pub per_character_min_percent: Vec<CharacterPercent>,
     pub combo_must_kill: bool,
     pub exclude_cpus: bool,
@@ -375,7 +377,7 @@ impl Default for ComboFilter {
             combo_must_kill: false,
             exclude_cpus: false,
             exclude_chain_grabs: false,
-            // Marth, Peach, Pikachu, Dr. Mario (Clippi's list).
+            // Marth, Peach, Pikachu, Dr. Mario.
             chain_grabbers: vec![9, 12, 13, 22],
             chain_grab_threshold: 0.8,
             exclude_wobbles: false,
@@ -442,7 +444,7 @@ impl ComboFilter {
         if (c.moves.len() as u32) < self.min_combo_length {
             return false;
         }
-        // Percent (1v1 only, like Clippi)
+        // Percent (1v1 only)
         if start.players.len() == 2 {
             let min = self.per_character_min_percent.iter().find(|p| p.character == att.character_id).map_or(self.min_combo_percent, |p| p.percent);
             if min > 0.0 && c.end_percent - c.start_percent <= min {
@@ -512,9 +514,39 @@ pub fn last_punish_range(r: &SlpReader, attacker: usize, press_frame: i32, windo
     Some((from, to.min(r.last_frame())))
 }
 
+/// Auto mode: every combo (or conversion) by `attackers` that passes the
+/// filters, as clip ranges.
+pub fn auto_ranges(r: &SlpReader, attackers: &[usize], filter: &ComboFilter, kind: PunishKind) -> Vec<(i32, i32)> {
+    let Some(start) = r.start.as_ref() else { return Vec::new() };
+    let mut out: Vec<(i32, i32)> = attackers
+        .iter()
+        .flat_map(|&a| punishes_by(r, a, kind))
+        .filter(|c| !c.moves.is_empty() && filter.passes(c, start))
+        .map(|c| {
+            let from = (c.start_frame - 60).max(FIRST_FRAME);
+            let to = if c.did_kill { c.end_frame + 45 } else { c.end_frame + 15 };
+            (from, to.min(r.last_frame()))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 #[cfg(test)]
 mod combo_tests {
     use super::*;
+
+    /// `SLP_FILE=x.slp cargo test print_auto -- --nocapture` lists what auto mode would clip.
+    #[test]
+    fn print_auto() {
+        let Ok(path) = std::env::var("SLP_FILE") else { return };
+        let r = SlpReader::read_all(&path).unwrap();
+        let f = ComboFilter { min_combo_length: 3, ..Default::default() };
+        for kind in [PunishKind::Combo, PunishKind::Conversion] {
+            let ranges = auto_ranges(&r, &[0, 1], &f, kind);
+            println!("{kind:?}: {} clips {:?}", ranges.len(), ranges);
+        }
+    }
 
     /// `SLP_FILE=x.slp cargo test print_combos -- --nocapture` lists combos, to
     /// compare against slippi-js's getStats().combos.

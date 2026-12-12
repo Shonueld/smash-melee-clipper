@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BUTTONS, CHARACTERS, ComboFilter, MOVES, Settings } from "./api";
+import { BUTTONS, CHARACTERS, codes, ComboFilter, MOVES, Settings } from "./api";
 import { Combo, Glyph, Icon, Toggle } from "./ui";
 
 type Set = <K extends keyof Settings>(k: K, v: Settings[K]) => void;
@@ -13,14 +13,14 @@ const CONVERSION_HELP = "A conversion is the whole punish after you win neutral:
 export function SettingsTabs({ s, tab, setTab }: { s: Settings; tab: Tab; setTab: (t: Tab) => void }) {
   const on: [boolean, number][] = [
     [s.timedEnabled, s.comboButtons],
-    [s.comboClipEnabled, s.comboClipButtons],
-    [s.conversionClipEnabled, s.conversionClipButtons],
+    [s.comboClipEnabled && !s.comboClipAuto, s.comboClipButtons],
+    [s.conversionClipEnabled && !s.conversionClipAuto, s.conversionClipButtons],
   ];
   const active = on.filter(([e]) => e);
   const clash = active.some(([, m], i) => active.some(([, m2], j) => j > i && m === m2));
-  const tabBtn = (t: Tab, label: string, enabled?: boolean, mask?: number) => (
+  const tabBtn = (t: Tab, label: string, enabled?: boolean, mask?: number, auto?: boolean) => (
     <button role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
-      {label} {enabled === undefined ? null : enabled ? <Combo mask={mask ?? 0} /> : <span className="muted small">off</span>}
+      {label} {enabled === undefined ? null : !enabled ? <span className="muted small">off</span> : auto ? <span className="auto-tag">Auto</span> : <Combo mask={mask ?? 0} />}
     </button>
   );
   return (
@@ -28,8 +28,8 @@ export function SettingsTabs({ s, tab, setTab }: { s: Settings; tab: Tab; setTab
       <div className="tabs settings-tabs" role="tablist">
         {tabBtn("general", "General")}
         {tabBtn("timed", "Timed clip", s.timedEnabled, s.comboButtons)}
-        {tabBtn("combo", "Combo clip", s.comboClipEnabled, s.comboClipButtons)}
-        {tabBtn("conversion", "Conversion clip", s.conversionClipEnabled, s.conversionClipButtons)}
+        {tabBtn("combo", "Combo clip", s.comboClipEnabled, s.comboClipButtons, s.comboClipAuto)}
+        {tabBtn("conversion", "Conversion clip", s.conversionClipEnabled, s.conversionClipButtons, s.conversionClipAuto)}
       </div>
       {clash && <p className="warn small">Two clip buttons use the same combo, so each press saves two clips. Pick different buttons.</p>}
     </>
@@ -42,10 +42,10 @@ export function SharedClipSettings({ s, set }: { s: Settings; set: Set }) {
     <section>
       <h2>Clips</h2>
       <div className="fields">
-        <label className="field-row">
-          <span>Your connect code<small>Only your port triggers clips, and the Clips filter lists only your characters. Leave empty to listen to every human player.</small></span>
-          <input className="field" placeholder="ABCD#123" value={s.myConnectCode} onChange={(e) => set("myConnectCode", e.target.value.toUpperCase())} />
-        </label>
+        <div className="field-row">
+          <span>Your connect codes<small>Add every account you play on. Only your port triggers clips, combo and conversion clips only count what you did, and the Clips filter lists only your characters. Leave empty to listen to every human player.</small></span>
+          <CodesInput value={s.myConnectCode} onChange={(v) => set("myConnectCode", v)} />
+        </div>
       </div>
       <Toggle checked={s.endOfGameGrace} onChange={(v) => set("endOfGameGrace", v)} label="Clip the end of the last game from the next countdown"
         hint="Slippi stops recording at GAME!, so for a game-ending moment press your button during the next game's 3-2-1-GO." />
@@ -57,8 +57,63 @@ export function SharedClipSettings({ s, set }: { s: Settings; set: Set }) {
   );
 }
 
+/** Connect codes as chips. Stored comma separated. */
+export function CodesInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const list = codes(value);
+  const [draft, setDraft] = useState("");
+  const add = () => {
+    const more = codes(draft).filter((c) => !list.includes(c));
+    if (more.length) onChange([...list, ...more].join(", "));
+    setDraft("");
+  };
+  return (
+    <div className="codes">
+      {list.map((c) => (
+        <span key={c} className="chip on code-chip">{c}
+          <button className="chip-x" aria-label={`Remove ${c}`} onClick={() => onChange(list.filter((x) => x !== c).join(", "))}><Icon name="x" size={10} /></button>
+        </span>
+      ))}
+      <input className="field code-input" placeholder={list.length ? "Add another" : "ABCD#123"} value={draft}
+        onChange={(e) => setDraft(e.target.value.toUpperCase())}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } else if (e.key === "Backspace" && !draft && list.length) onChange(list.slice(0, -1).join(", ")); }}
+        onBlur={add} />
+    </div>
+  );
+}
+
+type Mode = "off" | "button" | "auto";
+
+/** Off, a button that clips your last one, or clip every one automatically. */
+function ModePicker({ noun, enabled, auto, onChange }: { noun: string; enabled: boolean; auto: boolean; onChange: (enabled: boolean, auto: boolean) => void }) {
+  const mode: Mode = !enabled ? "off" : auto ? "auto" : "button";
+  const opts: [Mode, string][] = [["off", "Off"], ["button", "Button"], ["auto", "Auto"]];
+  const hint = {
+    off: `No ${noun} clips.`,
+    button: `Press your button to save your last ${noun}, from a second before the first hit until the stock is taken or a moment after it ends. If no ${noun} matching the filters happened in the last 30 seconds, it saves the timed length instead.`,
+    auto: `No button needed: when each game ends, every ${noun} of yours that passes the filters below is saved as its own clip.`,
+  }[mode];
+  return (
+    <div className="field-row">
+      <span>{noun[0].toUpperCase() + noun.slice(1)} clips<small>{hint}</small></span>
+      <div className="segmented" role="radiogroup">
+        {opts.map(([m, label]) => (
+          <button key={m} role="radio" aria-checked={mode === m} className={mode === m ? "on" : ""}
+            onClick={() => onChange(m !== "off", m === "auto")}>{label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Auto mode with the default filters saves every single one. */
+function permissive(f: ComboFilter, noun: string) {
+  return f.minComboLength <= 1 && f.minComboPercent <= 0 && !f.comboMustKill && !f.sequence.length && !f.characterFilter.length
+    ? <p className="warn small">With these filters every {noun} counts, even two hits. Raise the minimum moves or damage, or require a kill, to keep only the good ones.</p>
+    : null;
+}
+
 /** One clip button's screen. */
-export function ClipButtonSettings({ s, set, tab }: { s: Settings; set: Set; tab: Exclude<Tab, "general"> }) {
+export function ClipButtonSettings({ s, set, setMany, tab }: { s: Settings; set: Set; setMany: (p: Partial<Settings>) => void; tab: Exclude<Tab, "general"> }) {
   return (
     <section>
       {tab === "timed" && (
@@ -81,15 +136,18 @@ export function ClipButtonSettings({ s, set, tab }: { s: Settings; set: Set; tab
       {tab === "combo" && (
         <div className="tab-body">
           <p className="muted small tab-intro">{COMBO_HELP}</p>
-          <Toggle checked={s.comboClipEnabled} onChange={(v) => set("comboClipEnabled", v)} label="Combo clip button"
-            hint="Saves your last combo, from a second before the first hit until the stock is taken or a moment after it ends. If no combo matching the filters happened in the last 30 seconds, it saves the timed length instead." />
+          <ModePicker noun="combo" enabled={s.comboClipEnabled} auto={s.comboClipAuto}
+            onChange={(e, a) => setMany({ comboClipEnabled: e, comboClipAuto: a })} />
           {s.comboClipEnabled && (
             <>
-              <ButtonPicker mask={s.comboClipButtons} onChange={(m) => set("comboClipButtons", m)} />
-              <div className="fields">
-                <HoldRange value={s.comboClipHold} onChange={(v) => set("comboClipHold", v)} />
-              </div>
-              <Filters noun="combo" f={s.comboFilter} onChange={(f) => set("comboFilter", f)} />
+              {!s.comboClipAuto && <>
+                <ButtonPicker mask={s.comboClipButtons} onChange={(m) => set("comboClipButtons", m)} />
+                <div className="fields">
+                  <HoldRange value={s.comboClipHold} onChange={(v) => set("comboClipHold", v)} />
+                </div>
+              </>}
+              {s.comboClipAuto && permissive(s.comboFilter, "combo")}
+              <Filters noun="combo" auto={s.comboClipAuto} f={s.comboFilter} onChange={(f) => set("comboFilter", f)} />
             </>
           )}
         </div>
@@ -98,15 +156,18 @@ export function ClipButtonSettings({ s, set, tab }: { s: Settings; set: Set; tab
       {tab === "conversion" && (
         <div className="tab-body">
           <p className="muted small tab-intro">{CONVERSION_HELP}</p>
-          <Toggle checked={s.conversionClipEnabled} onChange={(v) => set("conversionClipEnabled", v)} label="Conversion clip button"
-            hint="Saves your last conversion, from a second before the first hit until the stock is taken or a moment after it ends. If none matching the filters happened in the last 30 seconds, it saves the timed length instead." />
+          <ModePicker noun="conversion" enabled={s.conversionClipEnabled} auto={s.conversionClipAuto}
+            onChange={(e, a) => setMany({ conversionClipEnabled: e, conversionClipAuto: a })} />
           {s.conversionClipEnabled && (
             <>
-              <ButtonPicker mask={s.conversionClipButtons} onChange={(m) => set("conversionClipButtons", m)} />
-              <div className="fields">
-                <HoldRange value={s.conversionClipHold} onChange={(v) => set("conversionClipHold", v)} />
-              </div>
-              <Filters noun="conversion" f={s.conversionFilter} onChange={(f) => set("conversionFilter", f)} />
+              {!s.conversionClipAuto && <>
+                <ButtonPicker mask={s.conversionClipButtons} onChange={(m) => set("conversionClipButtons", m)} />
+                <div className="fields">
+                  <HoldRange value={s.conversionClipHold} onChange={(v) => set("conversionClipHold", v)} />
+                </div>
+              </>}
+              {s.conversionClipAuto && permissive(s.conversionFilter, "conversion")}
+              <Filters noun="conversion" auto={s.conversionClipAuto} f={s.conversionFilter} onChange={(f) => set("conversionFilter", f)} />
             </>
           )}
         </div>
@@ -161,16 +222,15 @@ function Chips<T extends number>({ options, value, onChange }: { options: [T, st
 const CHAR_OPTIONS: [number, string][] = CHARACTERS.map((n, i) => [i, n] as [number, string]).sort((a, b) => a[1].localeCompare(b[1]));
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 
-/** Every combo filter from Project Clippi. The defaults keep every combo. */
-function Filters({ noun, f, onChange }: { noun: "combo" | "conversion"; f: ComboFilter; onChange: (f: ComboFilter) => void }) {
+/** Which combos or conversions count. The defaults keep every one. */
+function Filters({ noun, auto, f, onChange }: { noun: "combo" | "conversion"; auto: boolean; f: ComboFilter; onChange: (f: ComboFilter) => void }) {
   const Noun = noun[0].toUpperCase() + noun.slice(1);
   const up = <K extends keyof ComboFilter>(k: K, v: ComboFilter[K]) => onChange({ ...f, [k]: v });
-  const [names, setNames] = useState(f.nameTags.join(", "));
   const [addChar, setAddChar] = useState(15);
   return (
     <div className="filters">
       <h3>{Noun} filters</h3>
-      <p className="muted small">The same filters as Project Clippi. The {noun} clip saves your most recent {noun} that passes all of them.</p>
+      <p className="muted small">{auto ? `Every ${noun} of yours that passes all of these is clipped.` : `The button saves your most recent ${noun} that passes all of these.`} Only {noun}s you did count: the player using one of your connect codes from General.</p>
 
       <div className="fields">
         <Range label="Minimum moves" value={f.minComboLength} min={1} max={10} fmt={(v) => `${v}`} onChange={(v) => up("minComboLength", v)} />
@@ -191,23 +251,13 @@ function Filters({ noun, f, onChange }: { noun: "combo" | "conversion"; f: Combo
       <Toggle checked={f.excludeWobbles} onChange={(v) => up("excludeWobbles", v)} label="Ignore wobbles" hint={`Ice Climbers ${noun}s with long pummel strings.`} />
       {f.excludeWobbles && <div className="fields"><Range label="Pummels in a row that count as a wobble" value={f.wobbleThreshold} min={2} max={20} fmt={(v) => `more than ${v}`} onChange={(v) => up("wobbleThreshold", v)} /></div>}
 
-      <h4>Who did it</h4>
-      <div className="field-row">
-        <span>Ports<small>{Noun}s by players in these ports.</small></span>
-        <Chips options={[[1, "P1"], [2, "P2"], [3, "P3"], [4, "P4"]]} value={f.portFilter} onChange={(v) => up("portFilter", v)} />
-      </div>
-      <label className="field-row">
-        <span>Names or connect codes<small>Comma separated. Empty means anyone.</small></span>
-        <input className="field" placeholder="ABCD#123, Mango" value={names} onChange={(e) => setNames(e.target.value)}
-          onBlur={() => up("nameTags", names.split(",").map((x) => x.trim()).filter(Boolean))} />
-      </label>
-      <Toggle checked={f.fuzzyNameTags} onChange={(v) => up("fuzzyNameTags", v)} label="Loose name matching" hint="Ignores case, and treats spaces and underscores the same." />
+      <h4>Your character</h4>
       <div className="field-row column">
-        <span>Characters<small>Only {noun}s done as these characters. None selected means any.</small></span>
+        <span>Only when I'm playing as<small>Only count {noun}s done while you're playing these characters. None selected means any character.</small></span>
         <Chips options={CHAR_OPTIONS} value={f.characterFilter} onChange={(v) => up("characterFilter", v)} />
       </div>
       <div className="field-row column">
-        <span>Minimum damage per character<small>Overrides the minimum damage for a character (Clippi uses 85% for Jigglypuff).</small></span>
+        <span>Minimum damage when I'm playing as<small>A different minimum damage for {noun}s done while you play a character, replacing the one above. For example, set Jigglypuff to 85% so only rest kills and big punishes count when you play Puff. This is the damage you deal, not damage dealt to that character.</small></span>
         {f.perCharacterMinPercent.map((p, i) => (
           <div className="row" key={i}>
             <span className="grow">{CHARACTERS[p.character]}</span>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ago, api, Clip, coveringMaster, fileUrl, FPS, Highlight, LibraryData, myPlayers, opponentOf, PlayerSummary, seconds, Settings, Suggestion } from "./api";
 import { ClipArt, Combo, errText, Icon, Matchup, Meta, useToast } from "./ui";
+import { FastPlayer } from "./Player";
 
 const opponentKey = (p: PlayerSummary) => (p.code || p.name).toUpperCase();
 const opponentLabel = (p: PlayerSummary) => (p.code && p.name && p.code !== p.name ? `${p.name} (${p.code})` : p.code || p.name);
@@ -26,6 +27,17 @@ function Suggestions({ items, onChanged, onOpen }: { items: Suggestion[]; onChan
   const toast = useToast();
   const [open, setOpen] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Suggestion | null>(null);
+  const dismiss = async (s: Suggestion) => {
+    try { await api.dismissSuggestion(s.id); onChanged(); } catch (e) { toast(errText(e), "error"); }
+    setPreview(null);
+  };
+  const keep = async (s: Suggestion) => {
+    setBusy(s.id);
+    try { const c = await api.keepSuggestion(s.id); onChanged(); toast("Added to your clips", "ok"); setPreview(null); onOpen(c.id); }
+    catch (e) { toast(errText(e), "error"); }
+    setBusy(null);
+  };
   return (
     <section className="suggest">
       <div className="suggest-head">
@@ -42,22 +54,43 @@ function Suggestions({ items, onChanged, onOpen }: { items: Suggestion[]; onChan
         <div className="suggest-list">
           {items.map((s) => (
             <div key={s.id} className="suggest-item">
-              <span className={`suggest-icon ${s.highlight.didKill ? "kill" : ""}`}>{s.highlight.didKill ? "KO" : `${Math.round(s.highlight.damage)}%`}</span>
-              <div className="suggest-text">
+              <button className={`suggest-icon ${s.highlight.didKill ? "kill" : ""}`} title="Watch it" aria-label="Watch it" onClick={() => setPreview(s)}>
+                <span className="suggest-icon-label">{s.highlight.didKill ? "KO" : `${Math.round(s.highlight.damage)}%`}</span>
+                <span className="suggest-icon-play"><Icon name="play" size={14} /></span>
+              </button>
+              <button className="suggest-text" onClick={() => setPreview(s)}>
                 <div className="card-title">{s.title.split(", ")[0]}</div>
                 <div className="suggest-tags"><HighlightTags h={s.highlight} /><span className="muted">{s.game.stage}</span><span className="muted">{ago(s.game.playedAt)}</span></div>
-              </div>
+              </button>
               <div className="row">
-                <button className="btn ghost small" disabled={busy === s.id} onClick={async () => { await api.dismissSuggestion(s.id); onChanged(); }}>Dismiss</button>
-                <button className="btn primary small" disabled={busy === s.id} onClick={async () => {
-                  setBusy(s.id);
-                  try { const c = await api.keepSuggestion(s.id); onChanged(); toast("Added to your clips", "ok"); onOpen(c.id); }
-                  catch (e) { toast(errText(e), "error"); }
-                  setBusy(null);
-                }}><Icon name="plus" size={14} /> Keep</button>
+                <button className="btn ghost small" onClick={() => setPreview(s)}><Icon name="play" size={12} /> Watch</button>
+                <button className="btn ghost small" disabled={busy === s.id} onClick={() => dismiss(s)}>Dismiss</button>
+                <button className="btn primary small" disabled={busy === s.id} onClick={() => keep(s)}><Icon name="plus" size={14} /> Keep</button>
               </div>
             </div>
           ))}
+        </div>
+      )}
+      {preview && (
+        <div className="modal-backdrop" onClick={() => setPreview(null)}>
+          <div className="modal wide" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <div>
+                <h2>{preview.title.split(", ")[0]}</h2>
+                <div className="suggest-tags"><HighlightTags h={preview.highlight} /><span className="muted">{preview.game.stage}</span><span className="muted">{ago(preview.game.playedAt)}</span></div>
+              </div>
+              <button className="btn ghost icon-btn" aria-label="Close" onClick={() => setPreview(null)}><Icon name="x" /></button>
+            </div>
+            <div className="stage suggest-stage">
+              <FastPlayer replay={preview.game.replay} start={preview.startFrame} end={preview.endFrame}
+                onError={(m) => toast(m || "The fast preview couldn't load this replay.", "error")}
+                badge={<><Icon name="bolt" size={12} /> Fast preview</>} />
+            </div>
+            <div className="modal-foot">
+              <button className="btn ghost" onClick={() => dismiss(preview)}>Dismiss</button>
+              <button className="btn primary" disabled={busy === preview.id} onClick={() => keep(preview)}><Icon name="plus" size={14} /> Keep as a clip</button>
+            </div>
+          </div>
         </div>
       )}
     </section>
@@ -246,14 +279,16 @@ function ButtonHint({ settings: s }: { settings: Settings | null }) {
   if (!s) return null;
   const buttons: [number, number, string][] = [];
   if (s.timedEnabled) buttons.push([s.comboButtons, s.holdFrames, `the last ${s.secondsBefore} seconds`]);
-  if (s.comboClipEnabled) buttons.push([s.comboClipButtons, s.comboClipHold, "your last combo"]);
-  if (s.conversionClipEnabled) buttons.push([s.conversionClipButtons, s.conversionClipHold, "your last conversion"]);
-  if (!buttons.length) return <p className="muted">No clip buttons are on. Turn one on in Settings.</p>;
+  if (s.comboClipEnabled && !s.comboClipAuto) buttons.push([s.comboClipButtons, s.comboClipHold, "your last combo"]);
+  if (s.conversionClipEnabled && !s.conversionClipAuto) buttons.push([s.conversionClipButtons, s.conversionClipHold, "your last conversion"]);
+  const auto = [s.comboClipEnabled && s.comboClipAuto && "combo", s.conversionClipEnabled && s.conversionClipAuto && "conversion"].filter(Boolean) as string[];
+  if (!buttons.length && !auto.length) return <p className="muted">No clip buttons are on. Turn one on in Settings.</p>;
   return (
     <p className="muted button-hint">
       {buttons.map(([mask, hold, what]) => (
         <span key={what}>Hold <Combo mask={mask} /> for {holdText(hold)} to save {what}.</span>
       ))}
+      {auto.length > 0 && <span>Every {auto.join(" and ")} that passes your filters is saved when the game ends.</span>}
     </p>
   );
 }

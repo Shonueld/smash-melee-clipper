@@ -13,7 +13,7 @@ use notify::{RecursiveMode, Watcher as _};
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 
-use crate::combo::{last_punish_range, listening_ports, suggestions, ComboDetector, PunishKind, Trigger};
+use crate::combo::{auto_ranges, last_punish_range, listening_ports, suggestions, ComboDetector, PunishKind, Trigger};
 use crate::library::{ClipSource, GameSummary, Library};
 use crate::settings::Settings;
 use crate::slp::SlpReader;
@@ -214,10 +214,10 @@ fn run(
                 if s.timed_enabled {
                     ds.push((Action::Timed, ComboDetector::new(s.combo_buttons, s.hold_frames, ports)));
                 }
-                if s.combo_clip_enabled {
+                if s.combo_clip_enabled && !s.combo_clip_auto {
                     ds.push((Action::Combo, ComboDetector::new(s.combo_clip_buttons, s.combo_clip_hold, ports)));
                 }
-                if s.conversion_clip_enabled {
+                if s.conversion_clip_enabled && !s.conversion_clip_auto {
                     ds.push((Action::Conversion, ComboDetector::new(s.conversion_clip_buttons, s.conversion_clip_hold, ports)));
                 }
                 g.detectors = Some(ds);
@@ -284,6 +284,24 @@ fn run(
                 };
                 if let Ok(c) = r {
                     saved.push(c);
+                }
+            }
+            // Auto mode: every combo / conversion that passes the filters.
+            let mine = listening_ports(&g.reader, &s.my_connect_code);
+            let mine: Vec<usize> = (0..4).filter(|&p| mine[p]).collect();
+            for (on, kind) in [(s.combo_clip_enabled && s.combo_clip_auto, PunishKind::Combo), (s.conversion_clip_enabled && s.conversion_clip_auto, PunishKind::Conversion)] {
+                if !on {
+                    continue;
+                }
+                for (a, b) in auto_ranges(&g.reader, &mine, filter_for(&s, kind), kind) {
+                    let name = path.file_name();
+                    let dup = lib.data.clips.iter().any(|c| Path::new(&c.replay).file_name() == name && c.start_frame < b && a < c.end_frame && (c.end_frame.min(b) - c.start_frame.max(a)) * 2 > (b - a));
+                    if dup {
+                        continue;
+                    }
+                    if let Ok(c) = lib.add_clip_range(&path, &game, a, a, b, ClipSource::Auto, &mine, kind) {
+                        saved.push(c);
+                    }
                 }
             }
             let _ = lib.save();

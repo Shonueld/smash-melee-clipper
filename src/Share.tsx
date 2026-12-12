@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { startDrag } from "@crabnebula/tauri-plugin-drag";
-import { api, fileUrl } from "./api";
+import { api, fileUrl, Webhook } from "./api";
 import { errText, Icon, useToast } from "./ui";
 
 /** Share button with a small menu: Discord, X, copy, show in folder. */
@@ -22,6 +22,9 @@ export function ShareMenu({ path: given, title, prepare }: { path: string | null
   };
   const [message, setMessage] = useState(title);
   const [busy, setBusy] = useState(false);
+  const [hooks, setHooks] = useState<Webhook[]>([]);
+  const [hook, setHook] = useState(0);
+  const [from, setFrom] = useState("");
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -35,7 +38,16 @@ export function ShareMenu({ path: given, title, prepare }: { path: string | null
   };
 
   const items = [
-    { icon: "share", label: "Post to Discord", run: async () => { await ready(); setDiscordOpen(true); } },
+    { icon: "share", label: "Post to Discord", run: async () => {
+      const s = await api.settings();
+      const list = s.discordWebhooks.filter((w) => w.url.trim());
+      if (!list.length) throw new Error("Add a Discord webhook in Settings → General → Sharing first");
+      setHooks(list);
+      setHook((h) => (h < list.length ? h : 0));
+      setFrom(s.shareName.trim() || (await api.myName().catch(() => "")));
+      await ready();
+      setDiscordOpen(true);
+    } },
     { icon: "x", label: "Post on X", run: async () => { await ready(); setXOpen(true); } },
     { icon: "copy", label: "Copy video", run: copy },
   ];
@@ -61,12 +73,24 @@ export function ShareMenu({ path: given, title, prepare }: { path: string | null
               <h2>Post to Discord</h2>
               <button className="btn ghost icon-btn" onClick={() => setDiscordOpen(false)} disabled={busy}><Icon name="x" /></button>
             </div>
+            {hooks.length > 1 && (
+              <div className="hook-pick" role="radiogroup" aria-label="Post to">
+                {hooks.map((w, i) => (
+                  <button key={i} role="radio" aria-checked={hook === i} className={`chip ${hook === i ? "on" : ""}`} onClick={() => setHook(i)}>
+                    {w.name || `Webhook ${i + 1}`}
+                  </button>
+                ))}
+              </div>
+            )}
             <textarea className="field" rows={3} value={message} onChange={(e) => setMessage(e.target.value)} />
-            <p className="muted small">Posts to the channel of the webhook set in Settings. Videos over 10 MB are compressed to fit first.</p>
+            <p className="muted small">
+              Posts to {hooks.length === 1 ? <strong>{hooks[0].name || "your webhook"}</strong> : "the webhook picked above"}
+              {from ? <>, signed "(From: {from})"</> : null}. Videos over 10 MB are compressed to fit first.
+            </p>
             <div className="modal-foot">
               <button className="btn primary" disabled={busy} onClick={async () => {
                 setBusy(true);
-                try { await api.shareDiscord(await ready(), message); toast("Posted to Discord", "ok"); setDiscordOpen(false); }
+                try { await api.shareDiscord(await ready(), message, hook); toast("Posted to Discord", "ok"); setDiscordOpen(false); }
                 catch (e) { toast(errText(e), "error"); }
                 setBusy(false);
               }}>{busy ? "Posting…" : "Post"}</button>

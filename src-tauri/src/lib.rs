@@ -230,6 +230,8 @@ fn save_settings(app: AppHandle, state: State<AppState>, settings: Settings) -> 
         || old.conversion_clip_enabled != settings.conversion_clip_enabled
         || old.conversion_clip_buttons != settings.conversion_clip_buttons
         || old.conversion_clip_hold != settings.conversion_clip_hold
+        || old.combo_clip_auto != settings.combo_clip_auto
+        || old.conversion_clip_auto != settings.conversion_clip_auto
         || old.my_connect_code != settings.my_connect_code
     {
         start_watcher(&app, &state);
@@ -987,13 +989,41 @@ fn delete_video(state: State<AppState>, path: String) -> Res<()> {
 
 // ---------- sharing ----------
 
+/// Your Slippi display name from the newest clip with one of your codes, else the code itself.
+fn my_slippi_name(state: &AppState, code: &str) -> String {
+    let codes = settings::codes(code);
+    let lib = state.library.lock();
+    for c in &lib.data.clips {
+        if let Some(p) = c.game.players.iter().find(|p| codes.contains(&p.code.to_uppercase())) {
+            if !p.name.is_empty() && !p.name.starts_with("Port ") {
+                return p.name.clone();
+            }
+        }
+    }
+    codes.first().cloned().unwrap_or_default()
+}
+
 #[tauri::command]
-async fn share_discord(app: AppHandle, path: String, message: String) -> Res<()> {
+fn my_name(state: State<AppState>) -> String {
+    let code = state.settings.read().my_connect_code.clone();
+    my_slippi_name(&state, &code)
+}
+
+#[tauri::command]
+async fn share_discord(app: AppHandle, path: String, message: String, webhook: usize) -> Res<()> {
     let state = app.state::<AppState>();
     let s = state.settings.read().clone();
-    if s.discord_webhook.trim().is_empty() {
-        return Err("Add a Discord webhook URL in Settings first.".into());
-    }
+    // The index counts only webhooks with a URL, as the share dialog lists them.
+    let Some(hook) = s.discord_webhooks.iter().filter(|w| !w.url.trim().is_empty()).nth(webhook).cloned() else {
+        return Err("Add a Discord webhook in Settings first.".into());
+    };
+    // "(From: name)" so the channel knows whose clip it is.
+    let from = if !s.share_name.trim().is_empty() { s.share_name.trim().to_string() } else { my_slippi_name(&state, &s.my_connect_code) };
+    let message = match (message.trim(), from.is_empty()) {
+        (m, true) => m.to_string(),
+        ("", false) => format!("(From: {from})"),
+        (m, false) => format!("{m}\n(From: {from})"),
+    };
     let data = state.app_data.clone();
     let h = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<()> {
@@ -1009,7 +1039,7 @@ async fn share_discord(app: AppHandle, path: String, message: String) -> Res<()>
             tmp = Some(small);
         }
         let _ = h.emit("job", Job { id: "discord".into(), label: "Uploading to Discord".into(), progress: 0.7, done: false });
-        let r = share::discord_webhook(s.discord_webhook.trim(), &file, &message);
+        let r = share::discord_webhook(hook.url.trim(), &file, &message);
         if let Some(t) = tmp {
             let _ = std::fs::remove_file(t);
         }
@@ -1245,6 +1275,7 @@ pub fn run() {
             copy_video,
             detect_paths,
             keep_suggestion,
+            my_name,
             export_preset,
             dismiss_suggestion,
             check_update,
