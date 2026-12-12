@@ -37,6 +37,30 @@ export interface Clip {
   videoKey: string | null;
   master?: Master | null;
   thumb?: string | null;
+  highlight?: Highlight | null;
+}
+
+/** The combo or punish a clip shows. Ports are indexes (0-3). */
+export interface Highlight {
+  kind: "combo" | "conversion";
+  attacker: number;
+  victim: number;
+  moves: number;
+  damage: number;
+  didKill: boolean;
+  startFrame: number;
+  endFrame: number;
+  peakFrame: number;
+}
+
+/** A highlight found after a game that nobody clipped. */
+export interface Suggestion {
+  id: string;
+  title: string;
+  game: GameSummary;
+  startFrame: number;
+  endFrame: number;
+  highlight: Highlight;
 }
 
 /** The full Dolphin render of a clip. Trims inside it are cut, not re-rendered. */
@@ -60,6 +84,7 @@ export function coveringMaster(c: Clip): Master | null {
 export interface LibraryData {
   clips: Clip[];
   recentGames: GameSummary[];
+  suggestions: Suggestion[];
 }
 
 export interface Settings {
@@ -103,6 +128,8 @@ export interface Settings {
   setupDone: boolean;
   checkUpdates: boolean;
   skippedUpdate: string;
+  suggestHighlights: boolean;
+  tourDone: boolean;
 }
 
 export interface Update {
@@ -198,6 +225,20 @@ export interface Job {
   done: boolean;
 }
 
+export type ExportPreset = "x" | "discord" | "shorts";
+export const PRESETS: { id: ExportPreset; label: string; hint: string }[] = [
+  { id: "x", label: "X / Twitter", hint: "1080p H.264, fits X's limits" },
+  { id: "discord", label: "Discord", hint: "Under 10 MB, for free accounts" },
+  { id: "shorts", label: "Shorts / TikTok", hint: "Vertical 1080×1920" },
+];
+
+/** The other player in a 1v1, from my connect code (or the highlight's victim). */
+export function opponentOf(players: PlayerSummary[], code: string | undefined, h?: Highlight | null): PlayerSummary | undefined {
+  if (h) return players.find((p) => p.port === h.victim + 1);
+  const mine = myPlayers(players, code);
+  return players.find((p) => !mine.includes(p)) ?? (players.length === 2 ? players[1] : undefined);
+}
+
 export const api = {
   settings: () => invoke<Settings>("get_settings"),
   saveSettings: (settings: Settings) => invoke<void>("save_settings", { settings }),
@@ -225,6 +266,9 @@ export const api = {
   deleteVideo: (path: string) => invoke<void>("delete_video", { path }),
   shareDiscord: (path: string, message: string) => invoke<void>("share_discord", { path, message }),
   copyVideo: (path: string) => invoke<void>("copy_video", { path }),
+  keepSuggestion: (id: string) => invoke<Clip>("keep_suggestion", { id }),
+  dismissSuggestion: (id: string) => invoke<void>("dismiss_suggestion", { id }),
+  exportPreset: (id: string, preset: ExportPreset) => invoke<string>("export_preset", { id, preset }),
   detectPaths: () => invoke<Detected>("detect_paths"),
   checkUpdate: () => invoke<Update | null>("check_update"),
   installUpdate: (update: Update) => invoke<void>("install_update", { update }),

@@ -20,7 +20,10 @@ export function ComboVideosView() {
         </div>
       </div>
       {videos.length === 0 ? (
-        <p className="muted pad">No combo videos yet.</p>
+        <div className="empty">
+          <h2>No combo videos yet</h2>
+          <p>In Clips, tick the box on the corner of a few clips, then press <strong>Make combo video</strong>. You can put them in order before it renders.</p>
+        </div>
       ) : (
         <div className="videos">
           {current && (

@@ -44,9 +44,22 @@ button during the next game's countdown and you get the end of the last game.
 The Games tab also lets you clip any moment of anything you played in the
 last day.
 
+**Named for you:** clips get titles like "Falco vs Marth, 4-hit combo, 62%,
+kill", and the library filters by character, stage, opponent (name or
+connect code) and kills. The thumbnail is the last hit of the combo.
+
+**Suggestions:** after each game, kills and big combos you didn't clip show
+up at the top of the library. Keep them or dismiss them; nothing renders
+until you keep one.
+
 **Editing:** trim on a timeline that shows percent and stock losses, remove
 the music (sound effects stay), and preview instantly in a lightweight replay
 viewer. Trims inside what's already rendered just cut the MP4, no re-render.
+Keyboard: Space plays, arrow keys step a frame (Shift for a second), I and O
+set the start and end at the playhead, Esc goes back.
+
+**Export for:** X, Discord (under 10 MB) or YouTube Shorts / TikTok
+(vertical 1080×1920, with the full game in the middle over a blurred fill).
 
 **Combo videos:** pick clips, put them in order, render one video.
 

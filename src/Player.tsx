@@ -52,7 +52,7 @@ function Controls({ playing, onToggle, pos, len, onSeek, children }: {
 }) {
   return (
     <div className="player-bar" onPointerDown={(e) => e.stopPropagation()}>
-      <button className="pb-btn" onClick={onToggle} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause (Space)" : "Play (Space)"}>
+      <button className="pb-btn" onClick={onToggle} aria-label={playing ? "Pause" : "Play"} title={playing ? "Pause (Space)" : "Play (Space). ← → step a frame"}>
         <Icon name={playing ? "pause" : "play"} size={16} fill={!playing} />
       </button>
       <span className="pb-time num">{fmt(pos)} / {fmt(len)}</span>
@@ -64,22 +64,37 @@ function Controls({ playing, onToggle, pos, len, onSeek, children }: {
   );
 }
 
-/** Space toggles playback unless the user is typing. */
-function useSpace(toggle: () => void) {
+/**
+ * Player keys, unless the user is typing: Space plays or pauses, the arrow keys
+ * step one frame (Shift: one second).
+ */
+function usePlayerKeys(toggle: () => void, step: (frames: number) => void) {
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.code !== "Space" || t.closest("input[type=text], input:not([type]), textarea, select, button")) return;
-      e.preventDefault();
-      toggle();
+      if (t.closest("input[type=text], input:not([type]), textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === "Space") {
+        if (t.closest("button")) return;
+        e.preventDefault();
+        toggle();
+      } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        if (t.closest("input[type=range]")) return;
+        e.preventDefault();
+        step((e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? FPS : 1));
+      }
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [toggle]);
+  }, [toggle, step]);
 }
 
 /** Plays `src`, or only seconds `from`..`to` of it (looping), so a trim inside a render plays without re-rendering. */
-export function VideoPlayer({ src, from = 0, to }: { src: string; from?: number; to?: number }) {
+export function VideoPlayer({ src, from = 0, to, baseFrame, onFrame }: {
+  src: string; from?: number; to?: number;
+  /** Game frame at time 0 of the file, so the playhead can be reported in game frames. */
+  baseFrame?: number;
+  onFrame?: (f: number) => void;
+}) {
   const ref = useRef<HTMLVideoElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -90,6 +105,11 @@ export function VideoPlayer({ src, from = 0, to }: { src: string; from?: number;
   const end = to ?? dur;
   const range = useRef({ from, end });
   range.current = { from, end };
+  const report = useRef(onFrame);
+  report.current = onFrame;
+  const tell = useCallback((t: number) => {
+    if (baseFrame !== undefined) report.current?.(Math.round(baseFrame + t * FPS));
+  }, [baseFrame]);
 
   useEffect(() => { setFailed(false); }, [src]);
   // Release the decoder and its buffers as soon as the player closes.
@@ -110,32 +130,43 @@ export function VideoPlayer({ src, from = 0, to }: { src: string; from?: number;
         const r = range.current;
         if (r.end > 0 && v.currentTime >= r.end - 0.005) v.currentTime = r.from;
         setPos(v.currentTime - r.from);
+        tell(v.currentTime);
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing]);
+  }, [playing, tell]);
 
   const toggle = useCallback(() => {
     const v = ref.current;
     if (!v) return;
     if (v.paused) v.play().catch(() => {}); else v.pause();
   }, []);
-  useSpace(toggle);
+  const step = useCallback((frames: number) => {
+    const v = ref.current;
+    if (!v) return;
+    v.pause();
+    const r = range.current;
+    const t = Math.max(r.from, Math.min(r.end > 0 ? r.end - 1 / FPS : v.duration, v.currentTime + frames / FPS));
+    v.currentTime = t;
+    setPos(t - r.from);
+    tell(t);
+  }, [tell]);
+  usePlayerKeys(toggle, step);
 
   return (
     <div className="player" ref={box}>
       <div className="screen" onClick={toggle}>
         <video key={src} ref={ref} src={src} autoPlay preload="auto" muted={muted} playsInline
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
-          onTimeUpdate={(e) => { if (!playing) setPos(e.currentTarget.currentTime - range.current.from); }}
+          onTimeUpdate={(e) => { if (!playing) { setPos(e.currentTarget.currentTime - range.current.from); tell(e.currentTarget.currentTime); } }}
           onLoadedMetadata={(e) => { setDur(e.currentTarget.duration || 0); e.currentTarget.currentTime = range.current.from; }}
           onDurationChange={(e) => setDur(e.currentTarget.duration || 0)}
           onError={() => setFailed(true)} />
         {failed && <div className="screen-note">This video couldn't be played. Try exporting it again.</div>}
       </div>
-      <Controls playing={playing} onToggle={toggle} pos={pos} len={Math.max(0, end - from)} onSeek={(t) => { if (ref.current) ref.current.currentTime = from + t; setPos(t); }}>
+      <Controls playing={playing} onToggle={toggle} pos={pos} len={Math.max(0, end - from)} onSeek={(t) => { if (ref.current) ref.current.currentTime = from + t; setPos(t); tell(from + t); }}>
         <button className="pb-btn" onClick={() => setMuted(!muted)} aria-label={muted ? "Unmute" : "Mute"} title={muted ? "Unmute" : "Mute"}>
           <Icon name={muted ? "mute" : "volume"} size={16} />
         </button>
@@ -248,7 +279,12 @@ export function FastPlayer({ replay, start, end, seek, onFrame, onError, badge, 
     if (!playing && frameRef.current >= range.current.end - 1) show(range.current.start);
     setPlaying((p) => !p);
   }, [loaded, playing, show]);
-  useSpace(toggle);
+  const step = useCallback((frames: number) => {
+    if (!loaded) return;
+    setPlaying(false);
+    show(Math.round(frameRef.current) + frames);
+  }, [loaded, show]);
+  usePlayerKeys(toggle, step);
 
   return (
     <div className="player fast">

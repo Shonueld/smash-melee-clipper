@@ -96,6 +96,10 @@ pub struct Settings {
     pub check_updates: bool,
     /// A version the user chose to skip.
     pub skipped_update: String,
+    /// After each game, suggest big combos and kills nobody clipped.
+    pub suggest_highlights: bool,
+    /// The short tour of the app was shown.
+    pub tour_done: bool,
 }
 
 impl Default for Settings {
@@ -114,6 +118,8 @@ impl Default for Settings {
             setup_done: false,
             check_updates: true,
             skipped_update: String::new(),
+            suggest_highlights: true,
+            tour_done: false,
             combo_buttons: buttons::DPAD_DOWN,
             hold_frames: 20,
             seconds_before: 20.0,
@@ -185,7 +191,7 @@ pub fn config_file(app_data: &Path) -> PathBuf {
     app_data.join("settings.json")
 }
 
-const CURRENT_VERSION: u32 = 7;
+const CURRENT_VERSION: u32 = 8;
 
 pub fn load(app_data: &Path) -> Settings {
     let mut s: Settings = std::fs::read_to_string(config_file(app_data))
@@ -230,6 +236,10 @@ pub fn load(app_data: &Path) -> Settings {
         // v7: first-run setup and update checks. People upgrading are already set up.
         s.setup_done = true;
         s.check_updates = true;
+    }
+    if s.settings_version < 8 {
+        // v8: highlight suggestions are on for everyone.
+        s.suggest_highlights = true;
     }
     s.settings_version = CURRENT_VERSION;
     s

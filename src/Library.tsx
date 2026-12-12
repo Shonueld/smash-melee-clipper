@@ -1,8 +1,68 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ago, api, Clip, coveringMaster, fileUrl, FPS, LibraryData, myPlayers, seconds, Settings } from "./api";
+import { ago, api, Clip, coveringMaster, fileUrl, FPS, Highlight, LibraryData, myPlayers, opponentOf, PlayerSummary, seconds, Settings, Suggestion } from "./api";
 import { ClipArt, Combo, errText, Icon, Matchup, Meta, useToast } from "./ui";
 
-const SOURCE_LABEL: Record<Clip["source"], string> = { combo: "Combo", gameEnd: "Game end", manual: "Manual" };
+const opponentKey = (p: PlayerSummary) => (p.code || p.name).toUpperCase();
+const opponentLabel = (p: PlayerSummary) => (p.code && p.name && p.code !== p.name ? `${p.name} (${p.code})` : p.code || p.name);
+
+/** Words a search can match: "4 hits", "62%", "kill", "combo". */
+function tagText(h?: Highlight | null) {
+  if (!h) return "";
+  return `${h.moves} hits ${h.moves}-hit ${Math.round(h.damage)}% ${h.didKill ? "kill" : ""} ${h.kind === "conversion" ? "punish conversion" : "combo"}`;
+}
+
+export function HighlightTags({ h }: { h: Highlight }) {
+  return (
+    <>
+      <span>{h.moves} {h.moves === 1 ? "hit" : "hits"}</span>
+      <span>{Math.round(h.damage)}%</span>
+      {h.didKill && <span className="kill">Kill</span>}
+    </>
+  );
+}
+
+/** Highlights the app found after your games, to keep or dismiss. */
+function Suggestions({ items, onChanged, onOpen }: { items: Suggestion[]; onChanged: () => void; onOpen: (id: string) => void }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  return (
+    <section className="suggest">
+      <div className="suggest-head">
+        <button className="suggest-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+          <Icon name="bolt" size={14} /> <strong>Suggested</strong>
+          <span className="muted">{items.length} {items.length === 1 ? "highlight" : "highlights"} from your recent games you didn't clip</span>
+          <Icon name={open ? "up" : "down"} size={12} />
+        </button>
+        {open && items.length > 1 && (
+          <button className="btn ghost small" onClick={async () => { for (const s of items) await api.dismissSuggestion(s.id); onChanged(); }}>Dismiss all</button>
+        )}
+      </div>
+      {open && (
+        <div className="suggest-list">
+          {items.map((s) => (
+            <div key={s.id} className="suggest-item">
+              <span className={`suggest-icon ${s.highlight.didKill ? "kill" : ""}`}>{s.highlight.didKill ? "KO" : `${Math.round(s.highlight.damage)}%`}</span>
+              <div className="suggest-text">
+                <div className="card-title">{s.title.split(", ")[0]}</div>
+                <div className="suggest-tags"><HighlightTags h={s.highlight} /><span className="muted">{s.game.stage}</span><span className="muted">{ago(s.game.playedAt)}</span></div>
+              </div>
+              <div className="row">
+                <button className="btn ghost small" disabled={busy === s.id} onClick={async () => { await api.dismissSuggestion(s.id); onChanged(); }}>Dismiss</button>
+                <button className="btn primary small" disabled={busy === s.id} onClick={async () => {
+                  setBusy(s.id);
+                  try { const c = await api.keepSuggestion(s.id); onChanged(); toast("Added to your clips", "ok"); onOpen(c.id); }
+                  catch (e) { toast(errText(e), "error"); }
+                  setBusy(null);
+                }}><Icon name="plus" size={14} /> Keep</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function LibraryView({ lib, settings, onOpen, onChanged, onMadeVideo }: {
   lib: LibraryData;
@@ -15,24 +75,43 @@ export function LibraryView({ lib, settings, onOpen, onChanged, onMadeVideo }: {
   const [query, setQuery] = useState("");
   const [favOnly, setFavOnly] = useState(false);
   const [character, setCharacter] = useState("");
+  const [stage, setStage] = useState("");
+  const [opponent, setOpponent] = useState("");
+  const [killsOnly, setKillsOnly] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [building, setBuilding] = useState(false);
 
   // With a connect code set, the filter lists only the characters you played.
   const code = settings?.myConnectCode;
+  const oppOf = (c: Clip) => opponentOf(c.game.players, code, c.highlight);
   const characters = useMemo(
     () => [...new Set(lib.clips.flatMap((c) => myPlayers(c.game.players, code).map((p) => p.character)))].sort(),
     [lib.clips, code],
   );
+  const stages = useMemo(() => [...new Set(lib.clips.map((c) => c.game.stage))].sort(), [lib.clips]);
+  const opponents = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const c of lib.clips) {
+      const o = oppOf(c);
+      if (o && o.name !== "CPU") m.set(opponentKey(o), opponentLabel(o));
+    }
+    return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lib.clips, code]);
+  const filtering = !!(query || favOnly || character || stage || opponent || killsOnly);
   const clips = lib.clips.filter((c) => {
     if (favOnly && !c.favorite) return false;
     if (character && !myPlayers(c.game.players, code).some((p) => p.character === character)) return false;
+    if (stage && c.game.stage !== stage) return false;
+    if (opponent) { const o = oppOf(c); if (!o || opponentKey(o) !== opponent) return false; }
+    if (killsOnly && !c.highlight?.didKill) return false;
     if (query) {
-      const hay = `${c.title} ${c.game.stage} ${c.game.players.map((p) => `${p.character} ${p.name} ${p.code}`).join(" ")}`.toLowerCase();
-      if (!hay.includes(query.toLowerCase())) return false;
+      const hay = `${c.title} ${c.game.stage} ${c.game.players.map((p) => `${p.character} ${p.name} ${p.code}`).join(" ")} ${tagText(c.highlight)}`.toLowerCase();
+      if (!query.toLowerCase().split(/\s+/).every((w) => hay.includes(w))) return false;
     }
     return true;
   });
+  const clearFilters = () => { setQuery(""); setFavOnly(false); setCharacter(""); setStage(""); setOpponent(""); setKillsOnly(false); };
 
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
@@ -43,26 +122,45 @@ export function LibraryView({ lib, settings, onOpen, onChanged, onMadeVideo }: {
           <h1>Clips</h1>
           <ButtonHint settings={settings} />
         </div>
-        <div className="head-actions">
-          <input className="search" placeholder="Search clips" value={query} onChange={(e) => setQuery(e.target.value)} />
-          <select value={character} onChange={(e) => setCharacter(e.target.value)}>
+      </div>
+
+      {lib.suggestions.length > 0 && <Suggestions items={lib.suggestions} onChanged={onChanged} onOpen={onOpen} />}
+
+      {lib.clips.length > 0 && (
+        <div className="filter-row">
+          <input className="search" placeholder="Search names, codes, moves…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <select value={character} onChange={(e) => setCharacter(e.target.value)} aria-label="Character">
             <option value="">{code ? "All my characters" : "All characters"}</option>
             {characters.map((c) => <option key={c}>{c}</option>)}
           </select>
-          <button className={`btn ghost icon-btn ${favOnly ? "pressed" : ""}`} onClick={() => setFavOnly(!favOnly)} title="Favorites only">
-            <Icon name="star" fill={favOnly} />
-          </button>
+          <select value={stage} onChange={(e) => setStage(e.target.value)} aria-label="Stage">
+            <option value="">All stages</option>
+            {stages.map((c) => <option key={c}>{c}</option>)}
+          </select>
+          {opponents.length > 0 && (
+            <select value={opponent} onChange={(e) => setOpponent(e.target.value)} aria-label="Opponent">
+              <option value="">All opponents</option>
+              {opponents.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
+          )}
+          <button className={`chip ${killsOnly ? "on" : ""}`} aria-pressed={killsOnly} onClick={() => setKillsOnly(!killsOnly)}>Kills</button>
+          <button className={`chip ${favOnly ? "on" : ""}`} aria-pressed={favOnly} onClick={() => setFavOnly(!favOnly)}><Icon name="star" size={12} fill={favOnly} /> Favorites</button>
+          {filtering && <button className="btn ghost small" onClick={clearFilters}>Clear</button>}
+          <span className="muted small grow-right">{filtering ? `${clips.length} of ${lib.clips.length}` : `${lib.clips.length} ${lib.clips.length === 1 ? "clip" : "clips"}`}</span>
         </div>
-      </div>
+      )}
 
       {lib.clips.length === 0 ? (
         <Empty settings={settings} />
       ) : clips.length === 0 ? (
-        <p className="muted pad">No clips match.</p>
+        <div className="empty small-empty">
+          <p>No clips match these filters.</p>
+          <button className="btn" onClick={clearFilters}>Clear filters</button>
+        </div>
       ) : (
         <div className="grid" style={{ ["--card-ar" as string]: settings?.widescreen ? "16 / 9" : "4 / 3" }}>
           {clips.map((c) => (
-            <ClipCard key={c.id} clip={c} selected={selected.includes(c.id)} selecting={selected.length > 0} onSelect={() => toggle(c.id)} onOpen={() => onOpen(c.id)}
+            <ClipCard key={c.id} clip={c} opponent={oppOf(c)} selected={selected.includes(c.id)} selecting={selected.length > 0} onSelect={() => toggle(c.id)} onOpen={() => onOpen(c.id)}
               onFavorite={async () => { await api.updateClip(c.id, { favorite: !c.favorite }); onChanged(); }} />
           ))}
         </div>
@@ -96,8 +194,8 @@ export function LibraryView({ lib, settings, onOpen, onChanged, onMadeVideo }: {
   );
 }
 
-function ClipCard({ clip, selected, selecting, onSelect, onOpen, onFavorite }: {
-  clip: Clip; selected: boolean; selecting: boolean; onSelect: () => void; onOpen: () => void; onFavorite: () => void;
+function ClipCard({ clip, opponent, selected, selecting, onSelect, onOpen, onFavorite }: {
+  clip: Clip; opponent?: PlayerSummary; selected: boolean; selecting: boolean; onSelect: () => void; onOpen: () => void; onFavorite: () => void;
 }) {
   const len = clip.endFrame - clip.startFrame;
   const [hover, setHover] = useState(false);
@@ -120,6 +218,7 @@ function ClipCard({ clip, selected, selecting, onSelect, onOpen, onFavorite }: {
           <ClipArt players={clip.game.players} />
         )}
         <span className="badge len">{seconds(len)}</span>
+        {clip.highlight && <span className="badge tags"><HighlightTags h={clip.highlight} /></span>}
         {clip.muteMusic && <span className="badge mute" title="Music off"><Icon name="musicOff" size={12} /></span>}
         <button className={`check ${selected ? "on" : ""}`} onClick={(e) => { e.stopPropagation(); onSelect(); }} aria-label="Select">
           <Icon name="check" size={13} />
@@ -128,7 +227,11 @@ function ClipCard({ clip, selected, selecting, onSelect, onOpen, onFavorite }: {
       <div className="card-body">
         <div className="card-title">{clip.title}</div>
         <div className="card-meta">
-          <Meta><span>{clip.game.stage}</span><span>{ago(clip.createdAt)}</span><span>{SOURCE_LABEL[clip.source]}</span></Meta>
+          <Meta>
+            {opponent && opponent.name !== "CPU" && <span title={opponent.code || undefined}>vs {opponent.name}</span>}
+            <span>{clip.game.stage}</span>
+            <span>{ago(clip.createdAt)}</span>
+          </Meta>
           <button className={`fav ${clip.favorite ? "on" : ""}`} onClick={(e) => { e.stopPropagation(); onFavorite(); }} aria-label="Favorite">
             <Icon name="star" size={14} fill={clip.favorite} />
           </button>
@@ -185,16 +288,16 @@ function HoverVideo({ src, from, to, playing }: { src: string; from: number; to:
 }
 
 function Empty({ settings }: { settings: Settings | null }) {
+  const mask = settings?.timedEnabled !== false ? settings?.comboButtons : settings?.comboClipEnabled ? settings.comboClipButtons : settings?.conversionClipButtons;
   return (
     <div className="empty">
-            <h2>No clips yet</h2>
-      <p>
-        Play a game on Slippi and hold <Combo mask={settings?.comboButtons ?? 0} /> on your controller right after a combo.
-        The clip is saved here when the game ends.
-      </p>
-      <p className="muted small">
-        Combo happened right as the game ended? Hold the same buttons during the next game's countdown, or clip it from the Games tab.
-      </p>
+      <h2>No clips yet</h2>
+      <ol className="steps">
+        <li><span className="step-n">1</span><div><strong>Play on Slippi</strong><span className="muted">Online, unranked or against a CPU. Keep this app running, it can sit in the tray.</span></div></li>
+        <li><span className="step-n">2</span><div><strong>Hold <Combo mask={mask ?? 0} /> after something good</strong><span className="muted">You'll hear a chime. Nothing else happens in game.</span></div></li>
+        <li><span className="step-n">3</span><div><strong>Find it here</strong><span className="muted">The clip appears when the game ends, and the MP4 renders in the background.</span></div></li>
+      </ol>
+      <p className="muted small">Forgot to press it? Big combos you didn't clip show up as suggestions here, and the Games tab lets you clip any moment of today's games.</p>
     </div>
   );
 }

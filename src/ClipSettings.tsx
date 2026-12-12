@@ -49,6 +49,8 @@ export function SharedClipSettings({ s, set }: { s: Settings; set: Set }) {
       </div>
       <Toggle checked={s.endOfGameGrace} onChange={(v) => set("endOfGameGrace", v)} label="Clip the end of the last game from the next countdown"
         hint="Slippi stops recording at GAME!, so for a game-ending moment press your button during the next game's 3-2-1-GO." />
+      <Toggle checked={s.suggestHighlights} onChange={(v) => set("suggestHighlights", v)} label="Suggest highlights after each game"
+        hint="Kills and big combos you didn't clip show up at the top of Clips, to keep or dismiss. Nothing renders until you keep one." />
       <Toggle checked={s.notifyOnClip} onChange={(v) => set("notifyOnClip", v)} label="Show a notification when a clip is marked" />
       <Toggle checked={s.soundOnClip} onChange={(v) => set("soundOnClip", v)} label="Play a short sound when a clip is marked" />
     </section>

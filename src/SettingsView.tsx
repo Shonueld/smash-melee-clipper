@@ -164,6 +164,7 @@ export function SettingsView({ settings, health, onSaved }: { settings: Settings
           <span>Problems?<small>The log helps track down bugs. Attach it when you report one.</small></span>
           <div className="row end">
             <button className="btn" onClick={() => api.logFile().then(revealItemInDir).catch((e) => toast(errText(e), "error"))}><Icon name="folder" size={14} /> Open logs</button>
+            <button className="btn" onClick={() => onSaved({ ...settings, tourDone: false })}>Show the tour</button>
             <button className="btn" onClick={() => onSaved({ ...settings, setupDone: false })}>Run setup again</button>
           </div>
         </div>

@@ -8,6 +8,7 @@ import { GamesView } from "./Games";
 import { ComboVideosView } from "./ComboVideos";
 import { SettingsView } from "./SettingsView";
 import { Setup } from "./Setup";
+import { Tour } from "./Tour";
 import { CrashPrompt, UpdatePrompt, useUpdateCheck } from "./Prompts";
 
 type View = "library" | "games" | "videos" | "settings";
@@ -16,7 +17,7 @@ type Status = Extract<WatchEvent, { kind: "status" }>;
 export default function App() {
   const [view, setView] = useState<View>("library");
   const [openClip, setOpenClip] = useState<string | null>(null);
-  const [lib, setLib] = useState<LibraryData>({ clips: [], recentGames: [] });
+  const [lib, setLib] = useState<LibraryData>({ clips: [], recentGames: [], suggestions: [] });
   const [settings, setSettings] = useState<Settings | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
@@ -91,7 +92,7 @@ export default function App() {
           <NavItem icon="film" label="Combo videos" active={view === "videos"} onClick={() => go("videos")} />
           <div className="nav-spacer" />
           <NavItem icon="settings" label="Settings" active={view === "settings"} onClick={() => go("settings")} />
-          <div className={`listen ${status?.watching ? "on" : "off"} ${live ? "live" : ""}`} title={status?.error ?? status?.dir ?? ""}>
+          <div data-tour="listen" className={`listen ${status?.watching ? "on" : "off"} ${live ? "live" : ""}`} title={status?.error ?? status?.dir ?? ""}>
             <span className="listen-dot" />
             <div>
               <div className="listen-title">{status?.watching ? (live ? "In game" : "Listening") : "Not watching"}</div>
@@ -145,8 +146,14 @@ export default function App() {
         {settings && !settings.setupDone && (
           <Setup settings={settings} job={job} watching={status?.watching !== false} onDone={(s) => { setSettings(s); refresh(); }} />
         )}
+        {settings?.setupDone && !settings.tourDone && !crash && !openClip && (
+          <Tour onDone={() => {
+            const s = { ...settings, tourDone: true };
+            api.saveSettings(s).then(() => setSettings(s));
+          }} />
+        )}
         {crash && settings?.setupDone && <CrashPrompt report={crash} onClose={() => setCrash(null)} />}
-        {update && !crash && settings?.setupDone && (
+        {update && !crash && settings?.setupDone && settings.tourDone && (
           <UpdatePrompt update={update} onClose={() => setUpdate(null)} onSkip={() => {
             const s = { ...settings, skippedUpdate: update.version };
             api.saveSettings(s).then(() => setSettings(s));
@@ -169,7 +176,7 @@ export default function App() {
 
 function NavItem({ icon, label, count, active, onClick }: { icon: string; label: string; count?: number; active: boolean; onClick: () => void }) {
   return (
-    <button className={`nav-item ${active ? "active" : ""}`} onClick={onClick}>
+    <button className={`nav-item ${active ? "active" : ""}`} onClick={onClick} data-tour={icon}>
       <Icon name={icon} size={16} />
       <span>{label}</span>
       {count ? <span className="nav-count">{count}</span> : null}

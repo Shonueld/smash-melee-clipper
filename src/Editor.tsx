@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { api, Clip, clock, coveringMaster, fileUrl, FPS, Health, Job, LibraryData, seconds, Timeline } from "./api";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { api, Clip, clock, coveringMaster, ExportPreset, fileUrl, FPS, Health, Job, LibraryData, PRESETS, seconds, Timeline } from "./api";
+import { HighlightTags } from "./Library";
 import { errText, Icon, Matchup, Meta, Toggle, useToast } from "./ui";
 import { ShareMenu } from "./Share";
 import { FastPlayer, VideoPlayer } from "./Player";
@@ -18,6 +20,9 @@ export function Editor({ id, lib, health, job, onBack, onChanged }: {
   const [playhead, setPlayhead] = useState<number | null>(null);
   const [fastFailed, setFastFailed] = useState<string | null>(null);
   const [forceFast, setForceFast] = useState(false);
+  const [presetOut, setPresetOut] = useState<string | null>(null);
+  const [presetOpen, setPresetOpen] = useState(false);
+  const [presetBusy, setPresetBusy] = useState<ExportPreset | null>(null);
 
   useEffect(() => { if (stored) setClip((c) => (c && c.id === stored.id && c.video === stored.video ? { ...stored, startFrame: c.startFrame, endFrame: c.endFrame } : stored)); }, [stored]);
   useEffect(() => { api.timeline(id).then(setTimeline).catch((e) => toast(errText(e), "error")); }, [id, toast]);
@@ -38,13 +43,42 @@ export function Editor({ id, lib, health, job, onBack, onChanged }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
+  const keys = useRef({ setIn: () => {}, setOut: () => {} });
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t.closest("input, textarea, select") || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "i" || e.key === "I") keys.current.setIn();
+      else if (e.key === "o" || e.key === "O") keys.current.setOut();
+      else if (e.key === "Escape") onBack();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [onBack]);
+
   if (!clip) return <div className="page"><button className="btn ghost" onClick={onBack}><Icon name="back" /> Back</button><p className="muted">This clip was deleted.</p></div>;
 
   const save = async (patch: Parameters<typeof api.updateClip>[1]) => {
     try { setClip(await api.updateClip(clip.id, patch)); onChanged(); } catch (e) { toast(errText(e), "error"); }
   };
   const jump = (frame: number) => setSeek((s) => ({ frame, n: (s?.n ?? 0) + 1 }));
+  const setIn = () => {
+    if (playhead == null) return;
+    if (playhead >= clip.endFrame - 30) { toast("The start has to be before the end."); return; }
+    save({ startFrame: playhead });
+  };
+  const setOut = () => {
+    if (playhead == null) return;
+    if (playhead <= clip.startFrame + 30) { toast("The end has to be after the start."); return; }
+    save({ endFrame: playhead });
+  };
+  const exportFor = async (p: ExportPreset) => {
+    setPresetOpen(false); setPresetBusy(p); setPresetOut(null);
+    try { setPresetOut(await api.exportPreset(clip.id, p)); onChanged(); } catch (e) { toast(errText(e), "error"); }
+    setPresetBusy(null);
+  };
 
+  keys.current = { setIn, setOut };
   const fresh = !!clip.video && !!clip.videoKey?.startsWith(`${clip.replay}:${clip.startFrame}:${clip.endFrame}:${clip.muteMusic}:`);
   const length = clip.endFrame - clip.startFrame;
   const canPlay = health?.dolphin && health?.iso;
@@ -74,14 +108,19 @@ export function Editor({ id, lib, health, job, onBack, onChanged }: {
         </div>
       </div>
       <div className="editor-sub muted">
-        <Meta><Matchup players={clip.game.players} /><span>{clip.game.stage}</span><span>{new Date(clip.game.playedAt).toLocaleString()}</span></Meta>
+        <Meta>
+          <Matchup players={clip.game.players} />
+          <span>{clip.game.stage}</span>
+          <span>{new Date(clip.game.playedAt).toLocaleString()}</span>
+          {clip.highlight && <span className="editor-tags"><HighlightTags h={clip.highlight} /></span>}
+        </Meta>
       </div>
 
       <div className="stage">
         {showVideo ? (
           master
-            ? <VideoPlayer src={fileUrl(master.path)} from={(clip.startFrame - master.startFrame) / FPS} to={(clip.endFrame - master.startFrame) / FPS} />
-            : <VideoPlayer src={fileUrl(clip.video!)} />
+            ? <VideoPlayer src={fileUrl(master.path)} from={(clip.startFrame - master.startFrame) / FPS} to={(clip.endFrame - master.startFrame) / FPS} baseFrame={master.startFrame} onFrame={setPlayhead} />
+            : <VideoPlayer src={fileUrl(clip.video!)} baseFrame={clip.startFrame} onFrame={setPlayhead} />
         ) : !fastFailed ? (
           <FastPlayer replay={clip.replay} start={clip.startFrame} end={clip.endFrame} seek={seek} onFrame={setPlayhead}
             onError={(m) => setFastFailed(m || "The fast preview couldn't load this replay.")}
@@ -107,19 +146,29 @@ export function Editor({ id, lib, health, job, onBack, onChanged }: {
         <div className="panel-row">
           <div className="trim-info">
             <span className="label">Trim</span>
-            <span className="num">{clock(clip.startFrame)} to {clock(clip.endFrame)}</span>
+            <span className="num">{clock(clip.startFrame)} – {clock(clip.endFrame)}</span>
             <span className="muted">{seconds(length)}</span>
           </div>
           <div className="nudges">
+            <button className="btn small" disabled={playhead == null} onClick={setIn} title="Start the clip at the playhead (I)">Set start here <kbd>I</kbd></button>
+            <button className="btn small" disabled={playhead == null} onClick={setOut} title="End the clip at the playhead (O)">Set end here <kbd>O</kbd></button>
             <Nudge label="Start" onMinus={() => { save({ startFrame: clip.startFrame - FPS }); jump(clip.startFrame - FPS); }} onPlus={() => { save({ startFrame: clip.startFrame + FPS }); jump(clip.startFrame + FPS); }} />
             <Nudge label="End" onMinus={() => { save({ endFrame: clip.endFrame - FPS }); jump(clip.endFrame - FPS - 90); }} onPlus={() => { save({ endFrame: clip.endFrame + FPS }); jump(clip.endFrame + FPS - 90); }} />
-            <button className={`btn ghost small ${whole ? "pressed" : ""}`} onClick={() => setWhole(!whole)}>{whole ? "Zoom to clip" : "Whole game"}</button>
+            <button className={`btn ghost small ${whole ? "pressed" : ""}`} onClick={() => setWhole(!whole)} title="Show the whole game on the timeline to move the clip further">{whole ? "Zoom to clip" : "Whole game"}</button>
           </div>
         </div>
         <TimelineView start={clip.startFrame} end={clip.endFrame} mark={clip.markFrame} lastFrame={clip.game.lastFrame} timeline={timeline} whole={whole}
-          playhead={showVideo ? null : playhead}
+          playhead={playhead}
           onPreview={(s, e, edge) => { setClip({ ...clip, startFrame: s, endFrame: e }); jump(edge === "end" ? e : s); }}
           onCommit={(s, e) => save({ startFrame: s, endFrame: e })} />
+        <div className="shortcuts muted small">
+          <span>Drag the edges to trim</span>
+          <span><kbd>Space</kbd> play</span>
+          <span><kbd>←</kbd><kbd>→</kbd> frame</span>
+          <span><kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> second</span>
+          <span><kbd>I</kbd><kbd>O</kbd> set start / end</span>
+          <span><kbd>Esc</kbd> back</span>
+        </div>
         <div className="panel-row bottom">
           <div className="toggles">
             <Toggle checked={clip.muteMusic} onChange={(v) => save({ muteMusic: v })} label={<><Icon name="musicOff" size={14} /> Remove music</>} hint="Keeps sound effects and announcer" />
@@ -132,7 +181,21 @@ export function Editor({ id, lib, health, job, onBack, onChanged }: {
               </button>
             )}
             {showVideo && <button className="btn ghost" onClick={() => setForceFast(true)} title="Simplified preview that loads instantly"><Icon name="bolt" size={14} /> Fast preview</button>}
-            <button className="btn ghost" disabled={!canPlay} onClick={() => api.watch([clip.id]).catch((e) => toast(errText(e), "error"))}><Icon name="play" size={14} /> Dolphin</button>
+            <button className="btn ghost" disabled={!canPlay} onClick={() => api.watch([clip.id]).catch((e) => toast(errText(e), "error"))} title="Watch this range in Slippi's playback Dolphin"><Icon name="play" size={14} /> Dolphin</button>
+            <div className="menu-wrap">
+              <button className="btn" disabled={!!presetBusy || (!master && !fresh && !canPlay)} onClick={() => setPresetOpen(!presetOpen)} aria-expanded={presetOpen}>
+                {presetBusy ? `Making ${PRESETS.find((p) => p.id === presetBusy)?.label}…` : "Export for…"} <Icon name="down" size={12} />
+              </button>
+              {presetOpen && (
+                <div className="menu" role="menu" onMouseLeave={() => setPresetOpen(false)}>
+                  {PRESETS.map((p) => (
+                    <button key={p.id} role="menuitem" onClick={() => exportFor(p.id)}>
+                      <span>{p.label}</span><small>{p.hint}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             {fresh ? (
               <ShareMenu path={clip.video!} title={clip.title} />
             ) : master ? (
@@ -147,6 +210,13 @@ export function Editor({ id, lib, health, job, onBack, onChanged }: {
             )}
           </div>
         </div>
+        {presetOut && (
+          <div className="preset-done">
+            <Icon name="check" size={14} /> Saved {presetOut.split(/[\\/]/).pop()}
+            <button className="btn ghost small" onClick={() => revealItemInDir(presetOut)}><Icon name="folder" size={14} /> Show in folder</button>
+            <button className="btn ghost icon-btn small" aria-label="Dismiss" onClick={() => setPresetOut(null)}><Icon name="x" size={12} /></button>
+          </div>
+        )}
       </div>
     </div>
   );

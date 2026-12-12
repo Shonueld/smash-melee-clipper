@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
+use crate::combo::{best_in_range, Highlight, PunishKind};
 use crate::slp::{self, GameStart, SlpReader, FIRST_FRAME};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,6 +115,21 @@ pub struct Clip {
     /// Small still for the library card.
     #[serde(default)]
     pub thumb: Option<String>,
+    /// The combo or punish this clip shows, if any.
+    #[serde(default)]
+    pub highlight: Option<Highlight>,
+}
+
+/// A combo the app found on its own after a game, waiting for the user to keep or dismiss.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    pub id: String,
+    pub title: String,
+    pub game: GameSummary,
+    pub start_frame: i32,
+    pub end_frame: i32,
+    pub highlight: Highlight,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,6 +163,34 @@ pub struct LibraryData {
     /// Recently finished games, newest first, for clipping from the app.
     #[serde(default)]
     pub recent_games: Vec<GameSummary>,
+    /// Highlights found after games ("Suggested" in the library).
+    #[serde(default)]
+    pub suggestions: Vec<Suggestion>,
+}
+
+/// "Falco vs Marth, 4-hit combo, 62%", or "Fox vs Falco on Battlefield".
+pub fn clip_title(game: &GameSummary, h: Option<&Highlight>) -> String {
+    let chars: Vec<&str> = game.players.iter().map(|p| p.character.as_str()).collect();
+    match h {
+        Some(h) if game.players.len() == 2 => {
+            let by = |i: usize| game.players.iter().find(|p| p.port as usize == i + 1).map(|p| p.character.as_str()).unwrap_or("?");
+            format!("{} vs {}, {}", by(h.attacker), by(h.victim), h.describe())
+        }
+        Some(h) => format!("{} on {}, {}", chars.join(" vs "), game.stage, h.describe()),
+        None => format!("{} on {}", chars.join(" vs "), game.stage),
+    }
+}
+
+/// Finds what a clip shows: the best combo by `attackers` inside it.
+pub fn find_highlight(replay: &Path, start: i32, end: i32, attackers: &[usize], kind: PunishKind) -> Option<Highlight> {
+    let r = SlpReader::read_all(replay).ok()?;
+    let ports: Vec<usize> = if attackers.is_empty() {
+        let p = crate::combo::listening_ports(&r, "");
+        (0..4).filter(|&i| p[i]).collect()
+    } else {
+        attackers.to_vec()
+    };
+    best_in_range(&r, start, end, &ports, kind)
 }
 
 pub struct Library {
@@ -216,10 +260,11 @@ impl Library {
         before: f32,
         after: f32,
         source: ClipSource,
+        who: &[usize],
     ) -> anyhow::Result<Clip> {
         let start = (mark - (before * 60.0) as i32).max(FIRST_FRAME);
         let end = (mark + (after * 60.0) as i32).min(game.last_frame).max(start + 1);
-        self.add_clip_range(replay, game, mark, start, end, source)
+        self.add_clip_range(replay, game, mark, start, end, source, who, PunishKind::Combo)
     }
 
     /// Creates a clip of exactly `start`..`end`.
@@ -231,16 +276,18 @@ impl Library {
         start: i32,
         end: i32,
         source: ClipSource,
+        who: &[usize],
+        kind: PunishKind,
     ) -> anyhow::Result<Clip> {
         let stored = self.store_replay(replay)?;
         let mut game = game.clone();
         game.replay = stored.to_string_lossy().into_owned();
         let start = start.max(FIRST_FRAME);
         let end = end.min(game.last_frame).max(start + 1);
-        let chars: Vec<_> = game.players.iter().map(|p| p.character.as_str()).collect();
+        let highlight = find_highlight(&stored, start, end, who, kind);
         let clip = Clip {
             id: uuid::Uuid::new_v4().to_string(),
-            title: format!("{} on {}", chars.join(" vs "), game.stage),
+            title: clip_title(&game, highlight.as_ref()),
             created_at: Local::now(),
             source,
             replay: game.replay.clone(),
@@ -254,10 +301,33 @@ impl Library {
             video_key: None,
             master: None,
             thumb: None,
+            highlight,
         };
         self.data.clips.insert(0, clip.clone());
         self.save()?;
         Ok(clip)
+    }
+
+    /// Remembers highlights from a finished game, skipping ones already clipped.
+    pub fn add_suggestions(&mut self, replay: &Path, game: &GameSummary, found: Vec<Highlight>) {
+        let name = replay.file_name();
+        let now = Local::now();
+        self.data.suggestions.retain(|s| s.game.is_recent(now));
+        for h in found {
+            let clipped = self.data.clips.iter().any(|c| {
+                Path::new(&c.replay).file_name() == name && c.start_frame <= h.peak_frame && h.peak_frame <= c.end_frame
+            });
+            if clipped {
+                continue;
+            }
+            let start = (h.start_frame - 60).max(FIRST_FRAME);
+            let end = (if h.did_kill { h.end_frame + 45 } else { h.end_frame + 15 }).min(game.last_frame);
+            self.data.suggestions.insert(
+                0,
+                Suggestion { id: uuid::Uuid::new_v4().to_string(), title: clip_title(game, Some(&h)), game: game.clone(), start_frame: start, end_frame: end, highlight: h },
+            );
+        }
+        self.data.suggestions.truncate(30);
     }
 
     pub fn get(&self, id: &str) -> Option<&Clip> {
@@ -305,7 +375,7 @@ mod tests {
         let r = SlpReader::read_all(&src).unwrap();
         let g = GameSummary::from_reader(&r, Local::now()).unwrap();
         let mut lib = Library::open(dir.join("lib"));
-        let c = lib.add_clip(&src, &g, 400, 15.0, 2.0, ClipSource::Combo).unwrap();
+        let c = lib.add_clip(&src, &g, 400, 15.0, 2.0, ClipSource::Combo, &[]).unwrap();
         assert_eq!(c.start_frame, FIRST_FRAME);
         assert_eq!(c.end_frame, g.last_frame);
         assert!(Path::new(&c.replay).exists());

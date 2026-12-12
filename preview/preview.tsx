@@ -13,18 +13,22 @@ const mk = (i: number, g: any, title: string, mark: number, extra: any = {}) => 
   markFrame: mark, startFrame: mark - 900, endFrame: mark + 120, muteMusic: false, favorite: false, video: null, videoKey: null, ...extra,
 });
 const clips = [
-  mk(1, games[0], "Fox vs Marth on Battlefield", 5200, { favorite: true }),
-  mk(2, games[0], "Shine spike off the top", 9100, { muteMusic: true }),
+  mk(1, games[0], "Fox vs Marth, 6-hit combo, 64%, kill", 5200, { favorite: true, highlight: { kind: "combo", attacker: 0, victim: 1, moves: 6, damage: 64, didKill: true, startFrame: 4500, endFrame: 5000, peakFrame: 4900 } }),
+  mk(2, games[0], "Shine spike off the top", 9100, { muteMusic: true, highlight: { kind: "combo", attacker: 0, victim: 1, moves: 3, damage: 21, didKill: true, startFrame: 8800, endFrame: 9000, peakFrame: 8990 } }),
   mk(3, games[1], "Fox vs Jigglypuff on Final Destination", 7900, { source: "gameEnd" }),
   mk(4, games[2], "Falco vs Sheik on Yoshi's Story", 3000, { video: "C:/x/old.mp4", videoKey: "other" }),
   mk(5, games[3], "Knee of justice", 11000, { source: "manual", favorite: true }),
+];
+const sugg = [
+  { id: "s1", title: "Fox vs Marth, 5-hit punish, 53%, kill", game: games[0], startFrame: 10431, endFrame: 10979, highlight: { kind: "conversion", attacker: 0, victim: 1, moves: 5, damage: 53, didKill: true, startFrame: 10491, endFrame: 10934, peakFrame: 10847 } },
+  { id: "s2", title: "Fox vs Jigglypuff, 7-hit punish, 63%", game: games[1], startFrame: 2168, endFrame: 2768, highlight: { kind: "conversion", attacker: 0, victim: 1, moves: 7, damage: 63, didKill: false, startFrame: 2228, endFrame: 2753, peakFrame: 2559 } },
 ];
 const settings = {
   replayDir: "C:\\Users\\you\\Documents\\Slippi", dolphinPath: "C:\\Users\\you\\AppData\\Roaming\\Slippi Launcher\\playback\\Slippi Dolphin.exe",
   isoPath: "C:\\Games\\Melee.iso", ffmpegPath: "", libraryDir: "C:\\Users\\you\\Documents\\Melee Clipper",
   comboButtons: 0x0070, holdFrames: 20, secondsBefore: 15, secondsAfter: 2, myConnectCode: "ME#123", endOfGameGrace: true,
   notifyOnClip: true, soundOnClip: true, startMinimized: false, videoBackend: "D3D", resolution: "1080p",
-  widescreen: false, hideHud: false, showPlayerNames: false, disableScreenShake: false, discordWebhook: "", setupDone: new URLSearchParams(location.search).get("setup") == null, checkUpdates: true, skippedUpdate: "",
+  widescreen: false, hideHud: false, showPlayerNames: false, disableScreenShake: false, discordWebhook: "", setupDone: new URLSearchParams(location.search).get("setup") == null, checkUpdates: true, skippedUpdate: "", suggestHighlights: true, tourDone: new URLSearchParams(location.search).get("tour") == null,
   quality: "high", removeMusicDefault: false, clipMode: "fixed", timedEnabled: true, comboClipEnabled: true,
   comboClipButtons: 0x0071, comboClipHold: 20,
   comboFilter: { portFilter: [1,2,3,4], nameTags: [], fuzzyNameTags: true, characterFilter: [], minComboLength: 1,
@@ -65,7 +69,10 @@ mockIPC((cmd, args: any) => {
     case "app_version": return "0.7.0";
     case "log_file": return "C:/x.log";
     case "health": return { replayDir: true, dolphin: true, iso: true, ffmpeg: null };
-    case "get_library": return { clips, recentGames: games };
+    case "get_library": return { clips, recentGames: games, suggestions: sugg };
+    case "keep_suggestion": { const x = sugg.shift()!; const c = mk(20, x.game, x.title, x.endFrame); clips.unshift(c); return c; }
+    case "dismiss_suggestion": { const k = sugg.findIndex((x) => x.id === args.id); if (k >= 0) sugg.splice(k, 1); return null; }
+    case "export_preset": return new Promise((r) => setTimeout(() => r("C:/Users/you/Documents/Melee Clipper/exports/Fox vs Marth (Shorts).mp4"), 800));
     case "clip_timeline": return timeline(10340);
     case "update_clip": { const c = clips.find((x) => x.id === args.id)!; Object.assign(c, Object.fromEntries(Object.entries(args.patch).filter(([, v]) => v != null))); return c; }
     case "list_combo_videos": return [];

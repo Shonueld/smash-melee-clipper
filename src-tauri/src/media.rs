@@ -302,6 +302,45 @@ pub fn shrink(ffmpeg: &Path, input: &Path, max_bytes: u64, out: &Path) -> anyhow
     Ok(())
 }
 
+/// Re-encodes a finished clip for a site: "x", "discord" or "shorts".
+pub fn preset(ffmpeg: &Path, input: &Path, preset: &str, out: &Path) -> anyhow::Result<()> {
+    match preset {
+        "discord" => shrink(ffmpeg, input, crate::share::DISCORD_LIMIT - 300_000, out),
+        // X: H.264 up to 1080p, AAC, yuv420p; well under its size and bitrate limits.
+        "x" => run(
+            ffmpeg,
+            &[
+                s("-y"), s("-i"), input.display().to_string(),
+                s("-vf"), s("scale=-2:'min(1080,ih)'"),
+                s("-c:v"), s("libx264"), s("-preset"), s("medium"), s("-crf"), s("18"),
+                s("-maxrate"), s("20M"), s("-bufsize"), s("40M"), s("-profile:v"), s("high"),
+                s("-pix_fmt"), s("yuv420p"),
+                s("-c:a"), s("aac"), s("-b:a"), s("128k"), s("-ar"), s("44100"),
+                s("-movflags"), s("+faststart"),
+                out.display().to_string(),
+            ],
+        )
+        .map(|_| ()),
+        // YouTube Shorts / TikTok: 1080x1920, the whole game across the middle
+        // over a blurred, zoomed copy of itself.
+        "shorts" => run(
+            ffmpeg,
+            &[
+                s("-y"), s("-i"), input.display().to_string(),
+                s("-filter_complex"),
+                s("[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:2,eq=brightness=-0.12[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]"),
+                s("-map"), s("[v]"), s("-map"), s("0:a?"),
+                s("-c:v"), s("libx264"), s("-preset"), s("medium"), s("-crf"), s("19"),
+                s("-c:a"), s("aac"), s("-b:a"), s("160k"),
+                s("-movflags"), s("+faststart"),
+                out.display().to_string(),
+            ],
+        )
+        .map(|_| ()),
+        other => anyhow::bail!("Unknown export preset {other}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -382,5 +421,28 @@ mod pipeline {
         assert!((d - 4.0).abs() < 0.15, "duration {d}");
         let frames = parse_frames(&run(&ff, &[s("-i"), out3.display().to_string(), s("-map"), s("0:v"), s("-f"), s("null"), s("-")]).unwrap()).unwrap();
         assert!((235..=245).contains(&frames), "frames {frames}");
+    }
+}
+
+#[cfg(test)]
+mod presets {
+    use super::*;
+
+    #[test]
+    fn presets_encode() {
+        let Some(ff) = find_ffmpeg("", Path::new("/nonexistent")) else { return };
+        let input = std::env::temp_dir().join(format!("preset-in-{}.mp4", uuid::Uuid::new_v4()));
+        run(&ff, &[s("-y"), s("-f"), s("lavfi"), s("-i"), s("testsrc=size=1440x1080:rate=60:duration=2"), s("-f"), s("lavfi"), s("-i"), s("sine=duration=2"),
+            s("-c:v"), s("libx264"), s("-c:a"), s("aac"), s("-shortest"), input.display().to_string()]).unwrap();
+        for p in ["x", "discord", "shorts"] {
+            let out = input.with_file_name(format!("preset-{p}-{}.mp4", uuid::Uuid::new_v4()));
+            preset(&ff, &input, p, &out).unwrap();
+            let size = parse_size(&probe_log(&ff, &out)).unwrap();
+            if p == "shorts" {
+                assert_eq!(size, (1080, 1920));
+            }
+            let _ = std::fs::remove_file(out);
+        }
+        let _ = std::fs::remove_file(input);
     }
 }

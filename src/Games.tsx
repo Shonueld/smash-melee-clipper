@@ -45,7 +45,11 @@ export function GamesView({ lib, settings, onOpen, onChanged }: {
         </div>
       </div>
       {lib.recentGames.length === 0 ? (
-        <p className="muted pad">No games in the last 24 hours. Games you play show up here as soon as they end.</p>
+        <div className="empty">
+          <h2>No games today</h2>
+          <p>Games you play show up here as soon as they end, for 24 hours. Pick any of them to clip a moment you forgot to save.</p>
+          <p className="muted small">Want an older game? Use <strong>Open replay</strong> above.</p>
+        </div>
       ) : (
         <div className="list">
           {lib.recentGames.map((g) => {

@@ -194,6 +194,8 @@ pub struct Move {
     /// slippi-js move id (lastAttackLanded).
     pub id: u8,
     pub damage: f32,
+    /// Frame it first hit.
+    pub frame: i32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -266,7 +268,7 @@ pub fn punishes_by(r: &SlpReader, attacker: usize, kind: PunishKind) -> Vec<Comb
                 let dmg = prev.map_or(0.0, |p| opp.percent - p.percent);
                 if dmg > 0.0 {
                     if last_hit_action.is_none() || c.moves.is_empty() {
-                        c.moves.push(Move { id: att.last_attack, damage: 0.0 });
+                        c.moves.push(Move { id: att.last_attack, damage: 0.0, frame: f });
                     }
                     if let Some(m) = c.moves.last_mut() {
                         m.damage += dmg;
@@ -531,6 +533,12 @@ mod combo_tests {
             println!("conversion victim={} start={} end={} moves={} kill={}", c.victim, c.start_frame, c.end_frame, c.moves.len(), c.did_kill);
         }
         for a in 0..2 {
+            for h in suggestions(&r, &[a]) {
+                println!("suggest a={a} {} score={:.0} frames {}..{} peak {}", h.describe(), h.score(), h.start_frame, h.end_frame, h.peak_frame);
+            }
+            println!("best combo a={a} in 0..3000: {:?}", best_in_range(&r, 0, 3000, &[a], PunishKind::Combo).map(|h| h.describe()));
+        }
+        for a in 0..2 {
             println!("attacker {a}: last combo before end = {:?}", last_combo_range(&r, a, r.last_frame(), 1800, &ComboFilter::default()));
         }
         // Clippi's own defaults, for comparison.
@@ -552,4 +560,87 @@ mod combo_tests {
             println!("  kept: attacker={} start={} moves={:?}", c.attacker, c.start_frame, c.moves.iter().map(|m| m.id).collect::<Vec<_>>());
         }
     }
+}
+
+/// What a clip shows, for its title, tags and thumbnail.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Highlight {
+    /// "combo" or "conversion".
+    pub kind: String,
+    /// Port indexes (0-3).
+    pub attacker: usize,
+    pub victim: usize,
+    pub moves: usize,
+    pub damage: f32,
+    pub did_kill: bool,
+    pub start_frame: i32,
+    pub end_frame: i32,
+    /// The last hit (the kill hit when it took a stock): the best still.
+    pub peak_frame: i32,
+}
+
+impl Highlight {
+    fn from(c: &Combo, kind: PunishKind) -> Self {
+        Self {
+            kind: match kind {
+                PunishKind::Combo => "combo",
+                PunishKind::Conversion => "conversion",
+            }
+            .into(),
+            attacker: c.attacker,
+            victim: c.victim,
+            moves: c.moves.len(),
+            damage: (c.end_percent - c.start_percent).max(0.0),
+            did_kill: c.did_kill,
+            start_frame: c.start_frame,
+            end_frame: c.end_frame,
+            peak_frame: c.moves.last().map_or(c.end_frame, |m| m.frame),
+        }
+    }
+
+    /// How impressive it is, for ranking.
+    pub fn score(&self) -> f32 {
+        self.damage + if self.did_kill { 40.0 } else { 0.0 } + 4.0 * self.moves as f32
+    }
+
+    /// e.g. "4-hit combo, 62%, kill".
+    pub fn describe(&self) -> String {
+        let what = if self.kind == "conversion" { "punish" } else { "combo" };
+        let mut s = if self.moves == 1 { format!("1-hit {what}") } else { format!("{}-hit {what}", self.moves) };
+        s.push_str(&format!(", {}%", self.damage.round() as i32));
+        if self.did_kill {
+            s.push_str(", kill");
+        }
+        s
+    }
+}
+
+/// The best combo (or conversion) by any of `attackers` that's mostly inside
+/// `start`..`end`.
+pub fn best_in_range(r: &SlpReader, start: i32, end: i32, attackers: &[usize], kind: PunishKind) -> Option<Highlight> {
+    attackers
+        .iter()
+        .flat_map(|&a| punishes_by(r, a, kind))
+        .filter(|c| !c.moves.is_empty())
+        .filter(|c| {
+            let first = c.moves[0].frame;
+            let last = c.moves.last().unwrap().frame;
+            first >= start - 30 && last <= end
+        })
+        .map(|c| Highlight::from(&c, kind))
+        .max_by(|a, b| a.score().total_cmp(&b.score()))
+}
+
+/// Combos worth saving that nobody clipped: kills with a few hits, or big damage.
+pub fn suggestions(r: &SlpReader, attackers: &[usize]) -> Vec<Highlight> {
+    let mut out: Vec<Highlight> = attackers
+        .iter()
+        .flat_map(|&a| punishes_by(r, a, PunishKind::Conversion))
+        .map(|c| Highlight::from(&c, PunishKind::Conversion))
+        .filter(|h| (h.did_kill && h.moves >= 3) || h.damage >= 60.0 || (h.did_kill && h.damage >= 40.0))
+        .collect();
+    out.sort_by(|a, b| b.score().total_cmp(&a.score()));
+    out.truncate(3);
+    out
 }

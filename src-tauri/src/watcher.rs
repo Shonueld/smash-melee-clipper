@@ -13,7 +13,7 @@ use notify::{RecursiveMode, Watcher as _};
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
 
-use crate::combo::{last_punish_range, listening_ports, ComboDetector, PunishKind, Trigger};
+use crate::combo::{last_punish_range, listening_ports, suggestions, ComboDetector, PunishKind, Trigger};
 use crate::library::{ClipSource, GameSummary, Library};
 use crate::settings::Settings;
 use crate::slp::SlpReader;
@@ -75,6 +75,8 @@ struct Finished {
     /// The user's last combo / conversion before the game ended (for those buttons).
     end_combo: Option<(i32, i32)>,
     end_conversion: Option<(i32, i32)>,
+    /// The user's ports in that game.
+    ports: Vec<usize>,
 }
 
 fn filter_for(s: &Settings, k: PunishKind) -> &crate::combo::ComboFilter {
@@ -239,8 +241,8 @@ fn run(
                                 Action::Timed => None,
                             };
                             let r = match range {
-                                Some((a, b)) => lib.add_clip_range(&prev.path, &prev.game, prev.game.last_frame, a, b, ClipSource::GameEnd),
-                                _ => lib.add_clip(&prev.path, &prev.game, prev.game.last_frame, s.seconds_before, 0.0, ClipSource::GameEnd),
+                                Some((a, b)) => lib.add_clip_range(&prev.path, &prev.game, prev.game.last_frame, a, b, ClipSource::GameEnd, &prev.ports, action.kind().unwrap_or(PunishKind::Combo)),
+                                _ => lib.add_clip(&prev.path, &prev.game, prev.game.last_frame, s.seconds_before, 0.0, ClipSource::GameEnd, &prev.ports),
                             };
                             drop(lib);
                             emit(WatchEvent::Marked { frame: prev.game.last_frame, end_of_game: true });
@@ -277,8 +279,8 @@ fn run(
             for (action, t) in &g.triggers {
                 let combo = action.kind().and_then(|k| last_punish_range(&g.reader, t.port as usize, t.press_frame, COMBO_WINDOW, filter_for(&s, k), k));
                 let r = match combo {
-                    Some((a, b)) => lib.add_clip_range(&path, &game, t.press_frame, a, b, ClipSource::Combo),
-                    None => lib.add_clip(&path, &game, t.press_frame, s.seconds_before, s.seconds_after, ClipSource::Combo),
+                    Some((a, b)) => lib.add_clip_range(&path, &game, t.press_frame, a, b, ClipSource::Combo, &[t.port as usize], action.kind().unwrap_or(PunishKind::Combo)),
+                    None => lib.add_clip(&path, &game, t.press_frame, s.seconds_before, s.seconds_after, ClipSource::Combo, &[t.port as usize]),
                 };
                 if let Ok(c) = r {
                     saved.push(c);
@@ -299,7 +301,19 @@ fn run(
             };
             let end_combo = s.combo_clip_enabled.then(|| end_range(PunishKind::Combo)).flatten();
             let end_conversion = s.conversion_clip_enabled.then(|| end_range(PunishKind::Conversion)).flatten();
-            last_finished = Some(Finished { path, game, at: Instant::now(), clipped_end: false, end_combo, end_conversion });
+            let my_ports: Vec<usize> = (0..4).filter(|&p| ports[p]).collect();
+            // Highlights nobody clipped, for the "Suggested" row in the library.
+            if s.suggest_highlights && g.reader.last_frame() > 60 * 20 {
+                let found = suggestions(&g.reader, &my_ports);
+                if !found.is_empty() {
+                    let mut lib = library.lock();
+                    lib.add_suggestions(&path, &game, found);
+                    let _ = lib.save();
+                    drop(lib);
+                    emit(WatchEvent::LibraryChanged);
+                }
+            }
+            last_finished = Some(Finished { path, game, at: Instant::now(), clipped_end: false, end_combo, end_conversion, ports: my_ports });
         }
 
         if last_status.elapsed() > Duration::from_millis(1000) {

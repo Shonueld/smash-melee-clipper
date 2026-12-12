@@ -107,7 +107,12 @@ fn make_thumb(state: &AppState, ffmpeg: &Path, id: &str) {
             (_, Some(v)) if Path::new(v).exists() => (v.clone(), 0.0),
             _ => return,
         };
-        (video, from + ((c.end_frame - c.start_frame) as f64 / 60.0 / 2.0).min(1.0), c.thumb.clone(), lib.dir.clone())
+        // The last hit of the combo is the best still; otherwise a second in.
+        let at = match &c.highlight {
+            Some(h) if h.peak_frame > c.start_frame && h.peak_frame < c.end_frame => (h.peak_frame - c.start_frame) as f64 / 60.0,
+            _ => ((c.end_frame - c.start_frame) as f64 / 60.0 / 2.0).min(1.0),
+        };
+        (video, from + at, c.thumb.clone(), lib.dir.clone())
     };
     let out = dir.join("exports").join("thumbs").join(format!("{}-{}.jpg", &id[..8.min(id.len())], short_hash(&format!("{video}{mid}"))));
     if old.as_deref() == Some(out.to_string_lossy().as_ref()) && out.exists() {
@@ -346,7 +351,12 @@ fn repo() -> &'static str {
 fn get_library(state: State<AppState>) -> LibraryData {
     let s = state.settings.read().clone();
     let lib = state.library.lock();
-    LibraryData { clips: lib.data.clips.iter().cloned().map(|c| for_ui(c, &s)).collect(), recent_games: { let now = chrono::Local::now(); lib.data.recent_games.iter().filter(|g| g.is_recent(now)).cloned().collect() } }
+    let now = chrono::Local::now();
+    LibraryData {
+        clips: lib.data.clips.iter().cloned().map(|c| for_ui(c, &s)).collect(),
+        recent_games: lib.data.recent_games.iter().filter(|g| g.is_recent(now)).cloned().collect(),
+        suggestions: lib.data.suggestions.iter().filter(|x| x.game.is_recent(now)).cloned().collect(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -394,6 +404,26 @@ fn delete_clip(state: State<AppState>, id: String) -> Res<()> {
     state.library.lock().delete(&id).map_err(err)
 }
 
+/// Keeps a suggested highlight as a real clip (it then renders like any new clip).
+#[tauri::command]
+fn keep_suggestion(state: State<AppState>, id: String) -> Res<Clip> {
+    let mut lib = state.library.lock();
+    let pos = lib.data.suggestions.iter().position(|x| x.id == id).ok_or("That suggestion is gone")?;
+    let sug = lib.data.suggestions.remove(pos);
+    let h = &sug.highlight;
+    let clip = lib
+        .add_clip_range(Path::new(&sug.game.replay), &sug.game, h.peak_frame, sug.start_frame, sug.end_frame, ClipSource::Manual, &[h.attacker], combo::PunishKind::Conversion)
+        .map_err(err)?;
+    Ok(clip)
+}
+
+#[tauri::command]
+fn dismiss_suggestion(state: State<AppState>, id: String) -> Res<()> {
+    let mut lib = state.library.lock();
+    lib.data.suggestions.retain(|x| x.id != id);
+    lib.save().map_err(err)
+}
+
 #[tauri::command]
 fn duplicate_clip(state: State<AppState>, id: String) -> Res<Clip> {
     let mut lib = state.library.lock();
@@ -422,8 +452,10 @@ fn clip_game(state: State<AppState>, replay: String, mark_frame: Option<i32>) ->
     let game = GameSummary::from_reader(&r, played_at).ok_or("Couldn't read that replay")?;
     let mark = mark_frame.unwrap_or(game.last_frame);
     let after = if mark_frame.is_some() { s.seconds_after } else { 0.0 };
+    let ports = combo::listening_ports(&r, &s.my_connect_code);
+    let who: Vec<usize> = (0..4).filter(|&p| ports[p]).collect();
     let mut lib = state.library.lock();
-    lib.add_clip(Path::new(&replay), &game, mark, s.seconds_before, after, ClipSource::Manual).map_err(err)
+    lib.add_clip(Path::new(&replay), &game, mark, s.seconds_before, after, ClipSource::Manual, &who).map_err(err)
 }
 
 /// Clip an exact range of a game, picked in the fast preview.
@@ -437,8 +469,10 @@ fn clip_range(state: State<AppState>, replay: String, start_frame: i32, end_fram
     let game = GameSummary::from_reader(&r, played_at).ok_or("Couldn't read that replay")?;
     let start = start_frame.clamp(FIRST_FRAME, game.last_frame - 30);
     let end = end_frame.clamp(start + 30, game.last_frame);
+    let ports = combo::listening_ports(&r, &state.settings.read().my_connect_code);
+    let who: Vec<usize> = (0..4).filter(|&p| ports[p]).collect();
     let mut lib = state.library.lock();
-    let mut c = lib.add_clip(Path::new(&replay), &game, end, (end - start) as f32 / 60.0, 0.0, ClipSource::Manual).map_err(err)?;
+    let mut c = lib.add_clip(Path::new(&replay), &game, end, (end - start) as f32 / 60.0, 0.0, ClipSource::Manual, &who).map_err(err)?;
     if c.start_frame != start {
         if let Some(stored) = lib.get_mut(&c.id) {
             stored.start_frame = start;
@@ -730,6 +764,47 @@ fn render_clip_with(app: &AppHandle, id: &str, job: &str, part: (usize, usize), 
 
 /// Renders new and edited clips in the background, one at a time. By default it
 /// waits while a game is being played so it never competes with netplay.
+/// Older clips get their highlight (for tags and thumbnails), and the plain
+/// "X vs Y on Stage" titles get the descriptive ones. Custom titles are kept.
+fn backfill_highlights(app: AppHandle) {
+    std::thread::spawn(move || {
+        let state = app.state::<AppState>();
+        let code = state.settings.read().my_connect_code.clone();
+        let todo: Vec<(String, String, i32, i32)> = state
+            .library
+            .lock()
+            .data
+            .clips
+            .iter()
+            .filter(|c| c.highlight.is_none())
+            .map(|c| (c.id.clone(), c.replay.clone(), c.start_frame, c.end_frame))
+            .collect();
+        let mut changed = false;
+        for (id, replay, start, end) in todo {
+            let Ok(r) = SlpReader::read_all(&replay) else { continue };
+            let ports = combo::listening_ports(&r, &code);
+            let who: Vec<usize> = (0..4).filter(|&p| ports[p]).collect();
+            let Some(h) = combo::best_in_range(&r, start, end, &who, combo::PunishKind::Combo) else { continue };
+            let mut lib = state.library.lock();
+            if let Some(c) = lib.get_mut(&id) {
+                if c.title == library::clip_title(&c.game, None) {
+                    c.title = library::clip_title(&c.game, Some(&h));
+                }
+                c.highlight = Some(h);
+                // Retake the still at the best moment.
+                if let Some(t) = c.thumb.take() {
+                    let _ = std::fs::remove_file(t);
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            let _ = state.library.lock().save();
+            let _ = app.emit("watch", WatchEvent::LibraryChanged);
+        }
+    });
+}
+
 fn start_render_worker(app: AppHandle) {
     std::thread::Builder::new()
         .name("render-worker".into())
@@ -805,6 +880,35 @@ async fn export_clip(app: AppHandle, id: String, rerender: Option<bool>) -> Res<
     let res = tauri::async_runtime::spawn_blocking(move || {
         h.state::<AppState>().failed.lock().remove(&id);
         render_clip_with(&h, &id, &job, (0, 1), &|| false, rerender.unwrap_or(false))
+    })
+    .await
+    .map_err(err)?;
+    let _ = app.emit("job", Job { id: "done".into(), label: String::new(), progress: 1.0, done: true });
+    let _ = app.emit("watch", WatchEvent::LibraryChanged);
+    res.map(|p| p.display().to_string()).map_err(err)
+}
+
+/// Exports the clip, then re-encodes it for a site (see media::preset).
+#[tauri::command]
+async fn export_preset(app: AppHandle, id: String, preset: String) -> Res<String> {
+    let h = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || -> anyhow::Result<PathBuf> {
+        let src = render_clip_with(&h, &id, &id, (0, 1), &|| false, false)?;
+        let state = h.state::<AppState>();
+        let s = state.settings.read().clone();
+        let ffmpeg = media::find_ffmpeg(&s.ffmpeg_path, &state.app_data).ok_or_else(|| anyhow::anyhow!("ffmpeg is needed. Get it in Settings."))?;
+        let label = match preset.as_str() {
+            "x" => "X",
+            "discord" => "Discord",
+            "shorts" => "Shorts",
+            _ => "export",
+        };
+        let _ = h.emit("job", Job { id: id.clone(), label: format!("Making the {label} version"), progress: 0.5, done: false });
+        let stem = src.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let out = src.with_file_name(format!("{stem} ({label}).mp4"));
+        media::preset(&ffmpeg, &src, &preset, &out)?;
+        applog::info(&format!("exported {} for {label}", out.display()));
+        Ok(out)
     })
     .await
     .map_err(err)?;
@@ -1077,6 +1181,7 @@ pub fn run() {
                 editing: Mutex::new(None),
             });
             start_render_worker(app.handle().clone());
+            backfill_highlights(app.handle().clone());
             start_watcher(app.handle(), &app.state::<AppState>());
 
             let open = MenuItem::with_id(app, "open", "Open Melee Clipper", true, None::<&str>)?;
@@ -1139,6 +1244,9 @@ pub fn run() {
             share_discord,
             copy_video,
             detect_paths,
+            keep_suggestion,
+            export_preset,
+            dismiss_suggestion,
             check_update,
             install_update,
             pending_crash,
