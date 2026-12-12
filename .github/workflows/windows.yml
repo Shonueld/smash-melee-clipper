@@ -1,0 +1,68 @@
+name: Windows build
+
+# Builds the installer on Windows with MSVC, runs the tests and a quick launch
+# check, and publishes a release.
+#
+# Run it from the Actions tab ("Run workflow") to release the version in
+# package.json, or push a tag like v0.7.0. Pull requests and pushes to main
+# only build and test.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - name: Tests
+        working-directory: src-tauri
+        run: cargo test
+      - run: npx tauri build
+      - name: Launch check
+        shell: pwsh
+        run: |
+          $p = Start-Process "src-tauri/target/release/melee-clipper.exe" -ArgumentList "--smoke-test" -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "The app didn't exit on its own" }
+          if ($p.ExitCode -ne 0) { throw "The app exited with code $($p.ExitCode)" }
+          Get-Content "$env:APPDATA/gg.meleeclipper.app/logs/melee-clipper.log" -ErrorAction SilentlyContinue
+      - name: Collect installer
+        id: collect
+        shell: pwsh
+        run: |
+          $ver = (Get-Content package.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item "src-tauri/target/release/bundle/nsis/*-setup.exe" "out/MeleeClipper-$ver-setup.exe"
+          Get-FileHash "out/MeleeClipper-$ver-setup.exe" -Algorithm SHA256 | Format-List
+          "version=$ver" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MeleeClipper-setup
+          path: out/*.exe
+      - name: Publish release
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v${{ steps.collect.outputs.version }}"
+          $notes = "release-notes/$tag.md"
+          if (Test-Path $notes) { $noteArgs = @("--notes-file", $notes) } else { $noteArgs = @("--generate-notes") }
+          gh release create $tag (Get-ChildItem out/*.exe) --target $env:GITHUB_SHA --title "Melee Clipper $tag" @noteArgs

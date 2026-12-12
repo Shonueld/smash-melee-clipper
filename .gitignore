@@ -1,0 +1,7 @@
+node_modules
+dist
+src-tauri/target
+src-tauri/gen
+preview/sample.slp
+preview/sample.mp4
+preview/thumb.jpg
