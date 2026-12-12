@@ -588,7 +588,7 @@ kbd {
 }
 
 /* Connect codes */
-.codes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 360px; justify-content: flex-end; }
+.codes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 400px; justify-content: flex-end; }
 .code-chip { cursor: default; font-variant-numeric: tabular-nums; }
 .chip-x { display: inline-flex; padding: 2px; margin-right: -4px; border: 0; background: transparent; color: var(--muted); cursor: pointer; border-radius: 999px; }
 .chip-x:hover { color: var(--text); background: var(--hover); }
@@ -598,3 +598,6 @@ kbd {
 /* Webhooks */
 .row > .field.hook-name { width: 180px; flex: 0 0 180px; }
 .hook-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.code-add { display: flex; gap: 6px; align-items: center; }
+.codes-hint { flex-basis: 100%; text-align: right; }
+.setup-field .codes-hint { text-align: left; }

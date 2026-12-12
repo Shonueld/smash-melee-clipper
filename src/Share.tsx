@@ -34,7 +34,7 @@ export function ShareMenu({ path: given, title, prepare }: { path: string | null
   }, []);
 
   const copy = async () => {
-    try { await api.copyVideo(await ready()); toast("Video copied. Paste it anywhere with Ctrl+V.", "ok"); } catch (e) { toast(errText(e), "error"); }
+    try { await api.copyVideo(await ready()); toast("Video copied to your clipboard. Paste it into Discord, a chat or a folder with Ctrl+V.", "ok"); } catch (e) { toast(errText(e), "error"); }
   };
 
   const items = [
@@ -49,7 +49,7 @@ export function ShareMenu({ path: given, title, prepare }: { path: string | null
       setDiscordOpen(true);
     } },
     { icon: "x", label: "Post on X", run: async () => { await ready(); setXOpen(true); } },
-    { icon: "copy", label: "Copy video", run: copy },
+    { icon: "copy", label: "Copy video to clipboard", run: copy },
   ];
 
   return (
@@ -137,7 +137,7 @@ function XModal({ path, title, onClose }: { path: string; title: string; onClose
           <video src={fileUrl(path)} muted preload="metadata" />
           <div>
             <strong>{dropped ? "Dropped. Check your post." : "Drag me into the post"}</strong>
-            <span className="muted small">or click the post and press Ctrl+V. The video is already copied.</span>
+            <span className="muted small">or click the post and press Ctrl+V. The video is already on your clipboard.</span>
           </div>
         </div>
         <p className="muted small">X doesn't let apps attach a video to a post for you, so this one drag is the fastest way in.</p>

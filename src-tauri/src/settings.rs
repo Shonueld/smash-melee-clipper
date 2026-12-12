@@ -129,7 +129,7 @@ impl Default for Settings {
             skipped_update: String::new(),
             suggest_highlights: true,
             tour_done: false,
-            combo_buttons: buttons::DPAD_DOWN,
+            combo_buttons: buttons::L | buttons::R | buttons::Z,
             hold_frames: 1,
             seconds_before: 20.0,
             seconds_after: 2.0,

@@ -73,10 +73,14 @@ export function CodesInput({ value, onChange }: { value: string; onChange: (v: s
           <button className="chip-x" aria-label={`Remove ${c}`} onClick={() => onChange(list.filter((x) => x !== c).join(", "))}><Icon name="x" size={10} /></button>
         </span>
       ))}
-      <input className="field code-input" placeholder={list.length ? "Add another" : "ABCD#123"} value={draft}
-        onChange={(e) => setDraft(e.target.value.toUpperCase())}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } else if (e.key === "Backspace" && !draft && list.length) onChange(list.slice(0, -1).join(", ")); }}
-        onBlur={add} />
+      <div className="code-add">
+        <input className="field code-input" placeholder={list.length ? "Another code" : "ABCD#123"} value={draft} aria-label="Connect code"
+          onChange={(e) => setDraft(e.target.value.toUpperCase())}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } else if (e.key === "Backspace" && !draft && list.length) onChange(list.slice(0, -1).join(", ")); }}
+          onBlur={add} />
+        <button className="btn small" disabled={!draft.trim()} onMouseDown={(e) => e.preventDefault()} onClick={add}><Icon name="plus" size={14} /> Add</button>
+      </div>
+      <span className="muted small codes-hint">{list.length ? "Play on more than one account? Add each code." : "Type your code and press Add. You can add more than one."}</span>
     </div>
   );
 }
