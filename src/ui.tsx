@@ -87,20 +87,32 @@ export function ClipArt({ players }: { players: PlayerSummary[] }) {
   );
 }
 
+const DPAD_ARM: Record<string, { x: number; y: number; width: number; height: number }> = {
+  up: { x: 6.5, y: 1, width: 5, height: 5.5 },
+  down: { x: 6.5, y: 11.5, width: 5, height: 5.5 },
+  left: { x: 1, y: 6.5, width: 5.5, height: 5 },
+  right: { x: 11.5, y: 6.5, width: 5.5, height: 5 },
+};
+// Small arrow inside the pressed arm, pointing outward.
+const DPAD_ARROW: Record<string, string> = {
+  up: "M9 2.4l2 2.6H7z",
+  down: "M9 15.6l2-2.6H7z",
+  left: "M2.4 9l2.6-2v4z",
+  right: "M15.6 9l-2.6-2v4z",
+};
+
 /** One GameCube button drawn the way it looks on the controller. */
 export function Glyph({ bit, off }: { bit: number; off?: boolean }) {
   const b = BUTTONS.find((x) => x.bit === bit);
   if (!b) return null;
-  const dpad = { 0x0008: "up", 0x0004: "down", 0x0001: "left", 0x0002: "right" }[bit];
+  const dpad = ({ 0x0008: "up", 0x0004: "down", 0x0001: "left", 0x0002: "right" } as Record<number, string>)[bit];
   if (dpad) {
     return (
       <span className={`gc gc-dpad ${off ? "off" : ""}`} title={b.label} aria-label={b.label}>
-        <svg width="20" height="20" viewBox="0 0 18 18" aria-hidden>
+        <svg width="22" height="22" viewBox="0 0 18 18" aria-hidden>
           <path className="gc-dpad-body" d="M6.5 1h5v5.5H17v5h-5.5V17h-5v-5.5H1v-5h5.5z" />
-          {dpad === "up" && <rect className="gc-dpad-lit" x="6.5" y="1" width="5" height="5.5" />}
-          {dpad === "down" && <rect className="gc-dpad-lit" x="6.5" y="11.5" width="5" height="5.5" />}
-          {dpad === "left" && <rect className="gc-dpad-lit" x="1" y="6.5" width="5.5" height="5" />}
-          {dpad === "right" && <rect className="gc-dpad-lit" x="11.5" y="6.5" width="5.5" height="5" />}
+          <rect className="gc-dpad-lit" {...DPAD_ARM[dpad]} />
+          <path className="gc-dpad-arrow" d={DPAD_ARROW[dpad]} />
         </svg>
       </span>
     );

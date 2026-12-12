@@ -72,13 +72,15 @@ p { margin: 0; }
 .gc-l, .gc-r { width: 28px; height: 13px; border-radius: 7px 7px 3px 3px; background: #8e8ca3; color: #1f1d30; font-size: 10px; }
 .gc-start { height: 15px; padding: 0 6px; border-radius: 8px; background: #8e8ca3; color: #1f1d30; font-size: 10px; }
 .gc-dpad svg { display: block; }
-.gc-dpad-body { fill: #4f4d68; }
-.gc-dpad-lit { fill: #fff; }
+.gc-dpad-body { fill: #55536e; }
+.gc-dpad-lit { fill: var(--z-indigo); }
+.gc-dpad-arrow { fill: #fff; }
 .gc.off { opacity: 0.5; filter: grayscale(1); }
 /* Off D-pad buttons still show which arm they are. */
 .gc-dpad.off { opacity: 0.9; filter: none; }
 .gc-dpad.off .gc-dpad-body { fill: #3b3950; }
-.gc-dpad.off .gc-dpad-lit { fill: #b9b7c9; }
+.gc-dpad.off .gc-dpad-lit { fill: #5d5b78; }
+.gc-dpad.off .gc-dpad-arrow { fill: #c9c7d9; }
 
 /* ---------- layout ---------- */
 .app {
@@ -510,3 +512,5 @@ input[type="range"] { width: 220px; accent-color: var(--z-indigo); }
 .setup-foot { display: flex; justify-content: space-between; margin-top: 12px; }
 .notes { margin: 0; max-height: 220px; overflow: auto; padding: 12px; border-radius: var(--r-media); background: var(--ground); font: 13px/1.5 var(--font); white-space: pre-wrap; }
 .row.end { justify-content: flex-end; }
+.button-hint { display: flex; flex-wrap: wrap; column-gap: 20px; row-gap: 4px; }
+.button-hint > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

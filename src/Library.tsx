@@ -41,9 +41,7 @@ export function LibraryView({ lib, settings, onOpen, onChanged, onMadeVideo }: {
       <div className="page-head">
         <div>
           <h1>Clips</h1>
-          <p className="muted">
-            Hold <Combo mask={settings?.comboButtons ?? 0} /> for {holdText(settings?.holdFrames ?? 20)} in game to save {settings?.clipMode === "combo" ? "the combo you just landed" : `the last ${settings?.secondsBefore ?? 20} seconds`}.
-          </p>
+          <ButtonHint settings={settings} />
         </div>
         <div className="head-actions">
           <input className="search" placeholder="Search clips" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -137,6 +135,23 @@ function ClipCard({ clip, selected, selecting, onSelect, onOpen, onFavorite }: {
         </div>
       </div>
     </div>
+  );
+}
+
+/** What each enabled clip button does, under the page title. */
+function ButtonHint({ settings: s }: { settings: Settings | null }) {
+  if (!s) return null;
+  const buttons: [number, number, string][] = [];
+  if (s.timedEnabled) buttons.push([s.comboButtons, s.holdFrames, `the last ${s.secondsBefore} seconds`]);
+  if (s.comboClipEnabled) buttons.push([s.comboClipButtons, s.comboClipHold, "your last combo"]);
+  if (s.conversionClipEnabled) buttons.push([s.conversionClipButtons, s.conversionClipHold, "your last conversion"]);
+  if (!buttons.length) return <p className="muted">No clip buttons are on. Turn one on in Settings.</p>;
+  return (
+    <p className="muted button-hint">
+      {buttons.map(([mask, hold, what]) => (
+        <span key={what}>Hold <Combo mask={mask} /> for {holdText(hold)} to save {what}.</span>
+      ))}
+    </p>
   );
 }
 
