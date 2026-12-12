@@ -56,7 +56,25 @@ function timeline(last: number) {
 }
 (globalThis as any).__MC_ZIPS__ = "https://raw.githubusercontent.com/gcpreston/slippi-viewer/38d054fccd1d8fd417e9f203bf38f10545f8c912/public/";
 for (const c of clips as any[]) { c.video = "C:/x/v.mp4"; c.videoKey = `${c.replay}:${c.startFrame}:${c.endFrame}:${c.muteMusic}:x`; c.master = { path: c.video, startFrame: c.startFrame, endFrame: c.endFrame, muteMusic: c.muteMusic, current: true }; }
-for (let i = 0; i < 7; i++) clips.push({ ...(clips[i % 5] as any), id: `extra-${i}-xxxxxxxx` });
+if (location.search.includes("readme")) {
+  // For README screenshots: every clip from the sample replay (Fox vs Mario on
+  // Battlefield), with thumbnails taken from the fast preview.
+  const opp = [["kenny", "KEN#88"], ["puffguy", "PUFF#1"], ["nana", "NANA#3"], ["marioman", "MAR#42"], ["kenny", "KEN#88"], ["ledgedash", "LD#7"]];
+  const names = [["6-hit combo, 64%, kill", 6, 64, true], ["4-hit combo, 48%", 4, 48, false], ["5-hit punish, 71%, kill", 5, 71, true],
+    ["3-hit combo, 38%, kill", 3, 38, true], ["7-hit punish, 82%", 7, 82, false], ["4-hit combo, 55%, kill", 4, 55, true]] as const;
+  clips.length = 0;
+  sugg.length = 0;
+  names.forEach(([t, moves, dmg, kill], i) => {
+    const g = { ...games[0], players: [P(1, "Fox", 2, "me", "ME#123"), P(2, "Mario", 8, opp[i][0], opp[i][1])], playedAt: new Date(Date.now() - (i + 1) * 1.1e6).toISOString() };
+    if (i === 0) games[0] = g;
+    clips.push(mk(i + 1, g, `Fox vs Mario, ${t}`, 1900, { favorite: i === 0 || i === 3, thumb: `/preview/thumbs/t${i}.jpg`, highlight: { kind: t.includes("punish") ? "conversion" : "combo", attacker: 0, victim: 1, moves, damage: dmg, didKill: kill, startFrame: 1500, endFrame: 1880, peakFrame: 1800 } }) as any);
+    (clips[i] as any).startFrame = 1431;
+    (clips[i] as any).endFrame = 1979;
+  });
+  sugg.push({ id: "s1", title: "Fox vs Mario, 5-hit punish, 53%, kill", game: games[0], startFrame: 1431, endFrame: 1979, highlight: { kind: "conversion", attacker: 0, victim: 1, moves: 5, damage: 53, didKill: true, startFrame: 1491, endFrame: 1934, peakFrame: 1847 } } as any);
+  for (const c of clips as any[]) { c.video = "C:/x/v.mp4"; c.videoKey = `${c.replay}:${c.startFrame}:${c.endFrame}:${c.muteMusic}:x`; c.master = { path: c.video, startFrame: c.startFrame, endFrame: c.endFrame, muteMusic: c.muteMusic, current: true }; }
+}
+if (!location.search.includes("readme")) for (let i = 0; i < 7; i++) clips.push({ ...(clips[i % 5] as any), id: `extra-${i}-xxxxxxxx` });
 { const c: any = clips[1]; c.video = "C:/x/fresh.mp4"; c.videoKey = `${c.replay}:${c.startFrame}:${c.endFrame}:${c.muteMusic}:x`; c.master = { path: c.video, startFrame: c.startFrame, endFrame: c.endFrame, muteMusic: c.muteMusic, current: true }; }
 mockWindows("main");
 mockIPC((cmd, args: any) => {
@@ -87,7 +105,7 @@ mockIPC((cmd, args: any) => {
   }
 }, { shouldMockEvents: true });
 (window as any).__emitStatus = true;
-(window as any).__TAURI_INTERNALS__.convertFileSrc = (p: string) => (p.endsWith(".mp4") ? "/preview/sample.mp4" : p.endsWith(".jpg") ? "/preview/thumb.jpg" : p);
+(window as any).__TAURI_INTERNALS__.convertFileSrc = (p: string) => (p.endsWith(".mp4") ? "/preview/sample.mp4" : p.startsWith("/preview/") ? p : p.endsWith(".jpg") ? "/preview/thumb.jpg" : p);
 if (location.search.includes("thumbs")) for (const c of clips as any[]) c.thumb = "C:/x/t.jpg";
 await import("../src/main");
 const { emit } = await import("@tauri-apps/api/event");

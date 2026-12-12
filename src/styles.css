@@ -367,7 +367,7 @@ select option { background: var(--raised); }
 .field-row > .row .field { flex: 1; min-width: 0; }
 .field-row > .field { width: 280px; }
 .range { display: inline-flex; align-items: center; gap: 12px; }
-.range .num { width: 48px; text-align: right; color: var(--muted); }
+.range .num { min-width: 48px; text-align: right; color: var(--muted); white-space: nowrap; }
 input[type="range"] { width: 220px; accent-color: var(--z-indigo); }
 .pad-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 8px; }
 .pad-btn {

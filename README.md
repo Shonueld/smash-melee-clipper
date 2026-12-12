@@ -2,6 +2,10 @@
 
 Save clips of your Slippi games by holding a button combo on your controller.
 
+**Windows only.** There's no Mac or Linux version yet.
+
+![The clip library](docs/library.png)
+
 There's no screen recording. Melee Clipper reads the replay file Slippi is
 already writing, so it costs basically nothing while you play. When you hold
 your clip buttons, it marks the moment. After the game it renders an MP4 in
@@ -10,7 +14,7 @@ time you're done playing.
 
 ## Download
 
-Windows only for now. Grab `MeleeClipper-x.y.z-setup.exe` from the
+Windows 10 or 11. Grab `MeleeClipper-x.y.z-setup.exe` from the
 [latest release](https://github.com/Shonueld/smash-melee-clipper/releases/latest) and run it.
 It installs for your user, so no admin prompt.
 
@@ -20,10 +24,15 @@ MP4s), and lets you pick and test your clip button.
 
 The app checks for updates when it starts and asks before installing anything.
 
-If Windows SmartScreen says "Windows protected your PC", click **More info**,
-then **Run anyway**. The installer isn't code-signed yet.
+> **"Windows protected your PC"?** The installer isn't code-signed yet, so
+> SmartScreen warns about it the first time. Click **More info**, then
+> **Run anyway**. If your browser blocks the download, choose **Keep** in its
+> download list. The source and the build are public: every release is built
+> by the GitHub Actions workflow in this repo.
 
 ## What it does
+
+![Editing a clip](docs/editor.png)
 
 **Three kinds of clip button.** Use any of them, each on its own buttons:
 
@@ -39,6 +48,8 @@ filters (minimum moves and damage, must kill, your character, move sequence,
 no chain grabs, no wobbles and so on), and by default everything counts. Set
 either one to **Auto** instead of a button and every combo or conversion that
 passes your filters is clipped when the game ends.
+
+![Combo clip settings](docs/settings.png)
 
 **Game-ending combo?** Slippi stops writing the replay at GAME!, so hold your
 button during the next game's countdown and you get the end of the last game.
